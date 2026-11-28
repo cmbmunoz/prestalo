@@ -359,9 +359,68 @@ async function render(key) {
 }
 
 // ----- Catálogo (alumno/docente) -----
+// Estilo del Catálogo (rediseño M3): encabezado, franja de filtros y grilla de tarjetas.
+const CAT_CSS = `
+.catv .eyebrow{display:inline-flex;align-items:center;gap:7px;color:var(--brand);font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:8px}
+.catv .eyebrow .material-symbols-outlined{font-size:18px;font-variation-settings:'FILL' 1}
+.catv h1.cat-title{font-size:32px;line-height:1.14;font-weight:800;letter-spacing:-.02em;color:var(--ink);margin:0}
+.catv .cat-sub{font-size:16px;color:var(--muted);margin:8px 0 0;max-width:62ch}
+.catv .cat-kpis{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.catv .cat-kpi{display:flex;align-items:center;gap:11px;background:#fff;border-radius:14px;padding:10px 15px;box-shadow:var(--shadow-sm)}
+.catv .cat-kpi .ki{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--brand-050);color:var(--brand)}
+.catv .cat-kpi .ki .material-symbols-outlined{font-size:19px;font-variation-settings:'FILL' 1}
+.catv .cat-kpi small{display:block;font-size:11px;color:var(--muted);font-weight:600}
+.catv .cat-kpi b{display:block;font-size:14.5px;color:var(--ink)}
+.catv .cat-strip{background:#fff;border-radius:18px;box-shadow:var(--shadow-sm);padding:14px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:18px 0 22px}
+.catv .cat-search{position:relative;flex:1;min-width:220px}
+.catv .cat-search .material-symbols-outlined{position:absolute;left:13px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:20px}
+.catv .cat-search input{width:100%;padding:11px 14px 11px 42px;border:0;border-radius:14px;background:var(--chip);font:inherit;font-size:14px;color:var(--ink)}
+.catv .cat-search input:focus{outline:2px solid var(--brand-100);background:#fff}
+.catv .cat-strip .btn{white-space:nowrap}
+.catv .cat-section{font-size:12.5px;font-weight:700;letter-spacing:.03em;color:var(--ink-soft);text-transform:uppercase;margin:22px 0 12px;display:flex;align-items:center;gap:10px}
+.catv .cat-section::after{content:'';flex:1;height:1px;background:var(--line)}
+.catv .cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:18px}
+.catv .cat-card{background:#fff;border-radius:18px;box-shadow:var(--shadow-sm);display:flex;flex-direction:column;overflow:hidden;transition:box-shadow .2s var(--ease),transform .2s var(--ease)}
+.catv .cat-card:hover{box-shadow:var(--shadow);transform:translateY(-2px)}
+.catv .cc-img{position:relative;height:170px;background:var(--chip);overflow:hidden}
+.catv .cc-img img{width:100%;height:100%;object-fit:cover;transition:transform .3s var(--ease)}
+.catv .cat-card:hover .cc-img img{transform:scale(1.05)}
+.catv .cc-thumb{width:100%;height:100%;display:grid;place-items:center;font-size:54px;color:var(--brand)}
+.catv .cc-badge{position:absolute;top:12px;font-size:11px;font-weight:700;padding:5px 11px;border-radius:999px;box-shadow:0 1px 5px rgba(0,0,0,.14)}
+.catv .cc-cat{left:12px;background:var(--brand);color:#fff}
+.catv .cc-disp{right:12px;background:rgba(255,255,255,.92);display:flex;align-items:center;gap:6px}
+.catv .cc-disp i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.catv .cc-disp.ok{color:#15803d}.catv .cc-disp.ok i{background:#16a34a}
+.catv .cc-disp.low{color:#9a6b06}.catv .cc-disp.low i{background:#d97706}
+.catv .cc-disp.bad{color:var(--bad)}.catv .cc-disp.bad i{background:var(--bad)}
+.catv .cc-body{padding:14px 16px 4px;flex:1}
+.catv .cc-meta{font-size:12px;color:var(--muted);font-weight:600;margin-bottom:4px}
+.catv .cc-name{font-size:16px;font-weight:700;color:var(--ink);margin:0;line-height:1.3}
+.catv .cc-foot{padding:12px 16px 16px;display:flex;gap:8px}
+.catv .cc-foot .btn{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.catv .cc-foot .btn .material-symbols-outlined{font-size:18px}
+.catv .cc-ficha{flex:0 0 46px!important;width:46px;padding:0!important}
+@media(max-width:560px){.catv h1.cat-title{font-size:26px}}
+`;
 async function viewCatalogo() {
   const asigs = ME.asignaturas || [];
-  h(`<h2 class="page">Catálogo</h2><p class="muted">Disponibilidad y ficha del equipamiento habilitado para tus asignaturas.</p><div id="catWrap">Cargando…</div>`);
+  const minH = (ME.sedes && (ME.sedes.find(s => s.id === SEDE) || {}).horas_anticipacion) || 48;
+  h(`<div class="catv"><style>${CAT_CSS}</style>
+    <div class="cat-head">
+      <div class="eyebrow"><span class="material-symbols-outlined">verified</span>Sistema de Reserva Centralizada Santo Tomás</div>
+      <h1 class="cat-title">Catálogo de Equipos y Herramientas</h1>
+      <p class="cat-sub">Reserva materiales técnicos para tus clases prácticas, talleres y laboratorios habilitados para tus asignaturas.</p>
+      <div class="cat-kpis">
+        <div class="cat-kpi"><span class="ki"><span class="material-symbols-outlined">school</span></span><div><small>Asignaturas habilitadas</small><b>${asigs.length}</b></div></div>
+        <div class="cat-kpi"><span class="ki"><span class="material-symbols-outlined">schedule</span></span><div><small>Anticipación mínima</small><b>${minH} h</b></div></div>
+        <div class="cat-kpi"><span class="ki"><span class="material-symbols-outlined">event_available</span></span><div><small>Bloques horarios</small><b>30 min</b></div></div>
+      </div>
+    </div>
+    <div class="cat-strip">
+      <div class="cat-search"><span class="material-symbols-outlined">search</span><input id="catSearch" placeholder="Buscar equipo o categoría…"></div>
+      <button class="btn ghost" id="catSolo"><span class="material-symbols-outlined" style="font-size:18px;vertical-align:-3px">check_circle</span> Ver disponibles ahora</button>
+    </div>
+    <div id="catWrap">Cargando…</div></div>`);
   if (!asigs.length) { $('#catWrap').innerHTML = '<p class="muted">No tienes asignaturas con equipamiento habilitado.</p>'; return; }
   const secciones = [];
   for (const a of asigs) {
@@ -373,18 +432,51 @@ async function viewCatalogo() {
     const cards = Object.keys(grupos).map(k => {
       const g = grupos[k], e = g.rep;
       const disp = g.unidades.filter(u => u.estado === 'disponible').length, tot = g.unidades.length;
-      return `<div class="card">
-        <div class="thumb">${icon(e.categoria)}</div>
-        <h3>${escD(e.nombre)}</h3><div class="cat">${escD(e.categoria)}${e.marca ? ' · ' + escD(e.marca) : ''}</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"><span class="pill ${disp > 0 ? 'ok' : 'bad'}" title="Unidades disponibles">Disponibles: ${disp}/${tot}</span></div>
-        <div><button class="btn sm ghost" style="width:100%" data-ficha="${e.id}">Ficha</button></div>
+      const target = (g.unidades.find(u => u.estado === 'disponible') || e).id;
+      const dcls = disp === 0 ? 'bad' : (disp <= 1 ? 'low' : 'ok');
+      const dtxt = disp > 0 ? `${disp} disponible${disp > 1 ? 's' : ''}` : 'Sin stock';
+      const img = e.foto_referencia
+        ? `<img src="${escD(e.foto_referencia)}" alt="${escD(e.nombre)}" loading="lazy">`
+        : `<div class="cc-thumb">${icon(e.categoria)}</div>`;
+      return `<div class="cat-card" data-txt="${escD((e.nombre + ' ' + e.categoria).toLowerCase())}" data-disp="${disp}">
+        <div class="cc-img">${img}
+          <span class="cc-badge cc-cat">${escD(e.categoria)}</span>
+          <span class="cc-badge cc-disp ${dcls}"><i></i>${dtxt}</span>
+        </div>
+        <div class="cc-body">
+          <div class="cc-meta">${escD(e.categoria)} · ${tot} unidad${tot > 1 ? 'es' : ''}</div>
+          <h4 class="cc-name">${escD(e.nombre)}</h4>
+        </div>
+        <div class="cc-foot">
+          <button class="btn" data-reservar="${target}" ${disp === 0 ? 'disabled' : ''}><span class="material-symbols-outlined">calendar_add_on</span> Solicitar Préstamo</button>
+          <button class="btn ghost cc-ficha" data-ficha="${e.id}" title="Ver ficha"><span class="material-symbols-outlined" style="font-size:20px">description</span></button>
+        </div>
       </div>`;
     }).join('');
-    secciones.push(`<h3 style="margin:18px 0 8px;font-size:15px">${escD(a.nombre)}${a.seccion ? ' · ' + escD(a.seccion) : ''}</h3>
-      <div class="grid">${cards || '<p class="muted" style="margin:0">Sin equipamiento habilitado para esta asignatura.</p>'}</div>`);
+    secciones.push(`<div class="cat-section">${escD(a.nombre)}${a.seccion ? ' · ' + escD(a.seccion) : ''}</div>
+      <div class="cat-grid">${cards || '<p class="muted" style="margin:0">Sin equipamiento habilitado para esta asignatura.</p>'}</div>`);
   }
-  $('#catWrap').innerHTML = secciones.join('');
-  $('#catWrap').querySelectorAll('button[data-ficha]').forEach(b => b.onclick = () => fichaEquipo(b.dataset.ficha));
+  const wrap = $('#catWrap'); wrap.innerHTML = secciones.join('');
+  wrap.querySelectorAll('button[data-ficha]').forEach(b => b.onclick = () => fichaEquipo(b.dataset.ficha));
+  wrap.querySelectorAll('button[data-reservar]').forEach(b => b.onclick = () => modalReserva(b.dataset.reservar));
+  // Búsqueda y filtro "disponibles ahora" (en el cliente; no cambia la funcionalidad).
+  const search = $('#catSearch'), solo = $('#catSolo');
+  let onlyDisp = false;
+  const apply = () => {
+    const q = (search.value || '').toLowerCase().trim();
+    wrap.querySelectorAll('.cat-card').forEach(c => {
+      const ok = (!q || c.dataset.txt.includes(q)) && (!onlyDisp || Number(c.dataset.disp) > 0);
+      c.style.display = ok ? 'flex' : 'none';
+    });
+    wrap.querySelectorAll('.cat-grid').forEach(gr => {
+      const vis = [...gr.querySelectorAll('.cat-card')].some(c => c.style.display !== 'none');
+      gr.style.display = vis ? '' : 'none';
+      const sec = gr.previousElementSibling;
+      if (sec && sec.classList.contains('cat-section')) sec.style.display = vis ? '' : 'none';
+    });
+  };
+  search.oninput = apply;
+  solo.onclick = () => { onlyDisp = !onlyDisp; solo.classList.toggle('ghost', !onlyDisp); apply(); };
 }
 
 async function modalReserva(id) {
