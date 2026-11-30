@@ -1859,6 +1859,24 @@ const DEV_CSS = `
 .dev .hhd .b.tl{height:40px;border-radius:10px;padding:0 14px;font-size:13px;font-weight:700;cursor:pointer}
 .dev .hhd #dvCalor{background:#fff;color:var(--brand);border:1px solid #fff}
 .dev .hhd #dvProg{background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.55)}
+/* ===== Casos de daño abiertos ===== */
+.dev .casos{background:#fff8ec;border:1px solid #f1dcb0;border-left:4px solid #d6a04c;border-radius:14px;padding:14px 16px;margin:0 0 16px}
+.dev .casos .ch{display:flex;gap:10px;align-items:flex-start;margin-bottom:10px}
+.dev .casos .ch .material-symbols-outlined{color:#b45309;font-size:22px;margin-top:1px}
+.dev .casos .ch b{color:#7c4a06;font-size:14.5px}
+.dev .casos .ch p{margin:2px 0 0;color:#8a6d3b;font-size:12.5px}
+.dev .casos .clist{display:flex;flex-direction:column;gap:8px}
+.dev .casos .citem{display:flex;gap:12px;align-items:center;justify-content:space-between;background:#fff;border:1px solid #eadfca;border-radius:11px;padding:11px 13px;flex-wrap:wrap}
+.dev .casos .ci-main{min-width:0;flex:1}
+.dev .casos .ci-eq{font-weight:700;color:#1f2937;font-size:13.5px;display:flex;align-items:center;gap:6px}
+.dev .casos .ci-eq .material-symbols-outlined{font-size:18px;color:#b45309}
+.dev .casos .ci-meta{color:#64748b;font-size:12px;margin-top:2px}
+.dev .casos .ci-obs{color:#475569;font-size:12px;margin-top:3px;font-style:italic}
+.dev .casos .cerrarCaso{background:var(--brand);color:#fff;border:0;border-radius:9px;padding:9px 14px;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap}
+.dev .casos .cerrarCaso:hover{background:var(--brand-600)}
+.cerrar-caso .cc-l{display:block;font-size:12.5px;font-weight:600;color:#374151;margin-bottom:5px}
+.cerrar-caso .cc-in{width:100%;box-sizing:border-box;border:1px solid #d7dce3;border-radius:9px;padding:9px 11px;font:inherit;font-size:13.5px;color:#1f2937;background:#fff}
+.cerrar-caso textarea.cc-in{resize:vertical}
 `;
 let DEV = null;
 const DEV_EST = { pendiente: ['pend', '🗂️', 'Pendiente'], atrasada: ['atr', '⏰', 'Atrasada'], incidencia: ['inc', '⚠️', 'Incidencia'], completada: ['ok', '✔️', 'Completada'] };
@@ -1975,7 +1993,9 @@ async function viewDevoluciones() {
   h(`<div class="hist dev"><style>${HIST_CSS}${DEV_CSS}</style><div id="devRoot"></div></div>`);
   const rows = Array.isArray(d) ? d : (d.rows || []);
   const kpis = (d && d.kpis) || { hoy: 0, pendientes: rows.length, atrasadas: 0, incidencias: 0 };
-  DEV = { rows, kpis, rango: 'hoy', fKpi: null, fEstado: 'todos', fCarr: 'todas', fResp: 'todos', fDesde: '', fHasta: '', q: '', sel: null, page: 1, perPage: 8, estadoFisico: 'bueno', danos: false, obs: '', metodo: 'qr' };
+  let casos = [];
+  try { casos = await api('/casos-dano'); } catch (e) { casos = []; }
+  DEV = { rows, kpis, casos: Array.isArray(casos) ? casos : [], rango: 'hoy', fKpi: null, fEstado: 'todos', fCarr: 'todas', fResp: 'todos', fDesde: '', fHasta: '', q: '', sel: null, page: 1, perPage: 8, estadoFisico: 'bueno', danos: false, obs: '', metodo: 'qr' };
   renderDev();
 }
 
@@ -2014,6 +2034,7 @@ function renderDev() {
       <div class="k r ${D.fKpi === 'atrasadas' ? 'sel' : ''}" data-kpi="atrasadas"><div class="ic">⏰</div><div><div class="lb">Atrasadas</div><div class="vl">${k.atrasadas}</div><div class="sb">Fuera de plazo</div></div></div>
       <div class="k p ${D.fKpi === 'incidencias' ? 'sel' : ''}" data-kpi="incidencias"><div class="ic">⚠️</div><div><div class="lb">Con incidencias</div><div class="vl">${k.incidencias}</div><div class="sb">Con daños o faltantes</div></div></div>
     </div>
+    <div id="devCasos"></div>
     <div class="tabs">
       <button data-r="hoy" class="${D.rango === 'hoy' ? 'on' : ''}">📅 Hoy</button>
       <button data-r="semana" class="${D.rango === 'semana' ? 'on' : ''}">📅 Esta semana</button>
@@ -2058,6 +2079,64 @@ function renderDev() {
   $('#dExport').onclick = () => toast('Exportación del listado de devoluciones');
   renderDevBody();
   renderQuickReturn();
+  renderCasosDano();
+}
+
+// Panel «Casos de daño abiertos» — préstamos devueltos con daño cuyo equipo
+// sigue en mantención. Permite cerrar el caso (equipo a servicio o baja +
+// levantar el bloqueo) en un solo paso, para finalizar el flujo.
+function renderCasosDano() {
+  const cont = $('#devCasos'); if (!cont) return;
+  const casos = (DEV && DEV.casos) || [];
+  if (!casos.length) { cont.innerHTML = ''; return; }
+  cont.innerHTML = `<div class="casos">
+    <div class="ch"><span class="material-symbols-outlined">build</span>
+      <div><b>Casos de daño abiertos (${casos.length})</b>
+        <p>Devoluciones con daño que mantienen el equipo fuera de servicio. Ciérralos para finalizar el flujo.</p></div></div>
+    <div class="clist">${casos.map((c, i) => `
+      <div class="citem">
+        <div class="ci-main">
+          <div class="ci-eq"><span class="material-symbols-outlined">inventory_2</span>${escD(c.equipo || 'Equipo')}${c.categoria ? ` · <span class="muted">${escD(c.categoria)}</span>` : ''}</div>
+          <div class="ci-meta">👤 ${escD(c.alumno || '—')} · ${c.condicion_retorno ? escD(c.condicion_retorno).replace('_', ' ') : 'con daño'}${c.sancion_id ? ' · 🔒 con bloqueo' : ''}</div>
+          ${c.observacion ? `<div class="ci-obs">“${escD(c.observacion)}”</div>` : ''}
+        </div>
+        <button class="b pri cerrarCaso" data-i="${i}">Cerrar caso</button>
+      </div>`).join('')}</div>
+  </div>`;
+  cont.querySelectorAll('.cerrarCaso').forEach(b => b.onclick = () => modalCerrarCaso(casos[Number(b.dataset.i)]));
+}
+
+function modalCerrarCaso(c) {
+  openModal(`<div class="cerrar-caso">
+    <h3 style="margin:0 0 4px">Cerrar caso de daño</h3>
+    <p class="muted" style="margin:0 0 14px;font-size:13px">${escD(c.equipo || 'Equipo')}${c.alumno ? ` · ${escD(c.alumno)}` : ''}</p>
+    <label class="cc-l">¿Qué hacer con el equipo?</label>
+    <select id="ccDestino" class="cc-in">
+      <option value="disponible">Devolver a servicio (Disponible)</option>
+      <option value="baja">Dar de baja (irreparable)</option>
+    </select>
+    <label class="cc-l" style="margin-top:12px"><input type="checkbox" id="ccSancion" checked style="vertical-align:middle;margin-right:6px">Levantar el bloqueo del alumno${c.sancion_id ? '' : ' (no hay bloqueo vigente registrado)'}</label>
+    <label class="cc-l" style="margin-top:12px">Resolución / nota (opcional)</label>
+    <textarea id="ccNota" class="cc-in" rows="3" placeholder="Ej: reparado, repuesto por el alumno, enviado a servicio técnico…"></textarea>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+      <button class="b" id="ccCancel">Cancelar</button>
+      <button class="b pri" id="ccOk">Cerrar caso</button>
+    </div>
+  </div>`);
+  $('#ccCancel').onclick = closeModal;
+  $('#ccOk').onclick = async () => {
+    const btn = $('#ccOk'); btn.disabled = true; btn.textContent = 'Cerrando…';
+    try {
+      const r = await api('/casos-dano/' + c.prestamo_id + '/cerrar', { method: 'POST', body: {
+        destino: $('#ccDestino').value,
+        levantar_sancion: $('#ccSancion').checked,
+        resolucion: ($('#ccNota').value || '').trim()
+      } });
+      closeModal();
+      toast(r.destino === 'baja' ? 'Caso cerrado · equipo dado de baja' : 'Caso cerrado · equipo disponible');
+      viewDevoluciones();
+    } catch (e) { btn.disabled = false; btn.textContent = 'Cerrar caso'; toast(e.message || 'No se pudo cerrar el caso'); }
+  };
 }
 
 function renderDevBody() {

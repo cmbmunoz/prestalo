@@ -1205,6 +1205,61 @@ app.post('/api/equipos/:id/liberar', auth, requireRole(...OPERACION), wrap(async
   }
 }));
 
+// ----------------------- Cierre de casos de daño -----------------------
+// Un "caso de daño abierto" = préstamo devuelto con daño (requiere_reposicion)
+// cuyo equipo sigue en 'mantencion'. Cerrarlo devuelve el equipo a servicio
+// (o lo da de baja) y levanta el bloqueo asociado, en una sola acción.
+app.get('/api/casos-dano', auth, requireRole(...OPERACION), wrap(async (req, res) => {
+  let rows = [];
+  try {
+    rows = (await db.query(
+      `SELECT p.id AS prestamo_id, p.reserva_id, p.equipo_id, p.observacion,
+              p.condicion_retorno, p.fecha_retorno,
+              e.nombre AS equipo, e.codigo_qr, e.estado AS equipo_estado,
+              c.nombre AS categoria,
+              u.rut AS alumno_rut, u.nombre AS alumno,
+              (SELECT s.id FROM sancion s WHERE s.reserva_id=p.reserva_id AND s.vigente=TRUE ORDER BY s.id DESC LIMIT 1) AS sancion_id
+         FROM prestamo p
+         JOIN equipo e ON e.id=p.equipo_id
+         LEFT JOIN categoria c ON c.id=e.categoria_id
+         JOIN usuario u ON u.rut=p.usuario_rut
+        WHERE e.entidad_id=$1 AND p.requiere_reposicion=TRUE AND e.estado='mantencion'
+        ORDER BY p.fecha_retorno DESC NULLS LAST`, [req.sede])).rows;
+  } catch (e) { if (!['42703', '42P01'].includes(e.code)) throw e; }
+  res.json(rows);
+}));
+
+app.post('/api/casos-dano/:prestamo_id/cerrar', auth, requireRole(...OPERACION), wrap(async (req, res) => {
+  const { destino, resolucion, levantar_sancion } = req.body || {};
+  const dest = destino === 'baja' ? 'baja' : 'disponible';
+  const p = (await db.query(
+    `SELECT p.*, e.entidad_id FROM prestamo p JOIN equipo e ON e.id=p.equipo_id WHERE p.id=$1`,
+    [req.params.prestamo_id])).rows[0];
+  if (!p || p.entidad_id !== req.sede) return res.status(404).json({ error: 'Caso no encontrado' });
+  if (!p.requiere_reposicion) return res.status(409).json({ error: 'Este préstamo no tiene un caso de daño abierto' });
+  // 1) Equipo vuelve a servicio (o se da de baja).
+  await db.query(`UPDATE equipo SET estado=$2 WHERE id=$1`, [p.equipo_id, dest]);
+  // 2) Historial de mantención: registro de cierre del caso.
+  try {
+    await db.query(`INSERT INTO mantencion (equipo_id, tipo, detalle) VALUES ($1,'reposicion',$2)`,
+      [p.equipo_id, 'Cierre de caso de daño' + (dest === 'baja' ? ' (equipo dado de baja)' : '') + (resolucion ? (' — ' + resolucion) : '')]);
+  } catch (e) { if (!['42703', '42P01'].includes(e.code)) throw e; }
+  // 3) Levantar el bloqueo asociado (por defecto sí).
+  let sancionLevantada = 0;
+  if (levantar_sancion !== false) {
+    try {
+      const r = await db.query(`UPDATE sancion SET vigente=FALSE WHERE reserva_id=$1 AND vigente=TRUE`, [p.reserva_id]);
+      sancionLevantada = r.rowCount || 0;
+    } catch (e) { if (!['42703', '42P01'].includes(e.code)) throw e; }
+  }
+  // 4) Notificar al alumno.
+  try {
+    await notificar({ usuario_rut: p.usuario_rut, tipo: 'devolucion', asunto: 'Caso de daño resuelto',
+      mensaje: 'Se resolvió el caso de daño asociado a tu devolución' + (sancionLevantada ? ' y se levantó el bloqueo asociado.' : '.') });
+  } catch (_) {}
+  res.json({ ok: true, destino: dest, sancion_levantada: sancionLevantada });
+}));
+
 // ----------------------- Autorizaciones (recintos) -----------------------
 app.get('/api/autorizaciones', auth, requireRole('admin'), wrap(async (req, res) => {
   const { rows } = await db.query(
