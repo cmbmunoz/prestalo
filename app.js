@@ -13,6 +13,7 @@ const db = require('./db');
 const { hashPassword, verifyPassword, signToken, verifyToken } = require('./auth');
 const mailer = require('./mailer');
 const asistente = require('./asistente');
+const rules = require('./rules');
 
 const app = express();
 app.use(express.json({ limit: '6mb' })); // permite foto de referencia (data URI) en la ficha
@@ -728,10 +729,32 @@ app.post('/api/entregar', auth, requireRole(...OPERACION), wrap(async (req, res)
     const miembros = (await db.query(
       `SELECT DISTINCT COALESCE(usuario_rut, rut) AS rut FROM integrante WHERE reserva_id=$1`, [r.id])).rows.map(x => x.rut).filter(Boolean);
     if (!miembros.includes(r.usuario_rut)) miembros.push(r.usuario_rut);
-    const pend = await db.query(
-      `SELECT 1 FROM prestamo WHERE estado IN ('abierto','atrasado') AND usuario_rut = ANY($1) LIMIT 1`, [miembros]);
-    if (pend.rows.length)
-      return res.status(409).json({ error: 'El grupo tiene equipos pendientes de devolución. Regulariza las devoluciones antes de un nuevo retiro.' });
+    // Solo bloquea el equipamiento PENDIENTE FÍSICO de ESTA sede: se excluyen los equipos
+    // ya devueltos (disponible / en revisión / mantención), que no están en manos del alumno
+    // (evita falsos bloqueos grupales). Se conserva la regla: si hay equipos realmente sin
+    // devolver, no se permite un nuevo retiro.
+    const pend = (await db.query(
+      `SELECT p.id, r2.id AS reserva, e.codigo_qr, e.nombre AS equipo,
+              u.nombre AS responsable, r2.fecha_fin AS devolucion_comprometida, p.estado
+         FROM prestamo p
+         JOIN equipo e   ON e.id = p.equipo_id
+         JOIN reserva r2 ON r2.id = p.reserva_id
+         JOIN usuario u  ON u.rut = p.usuario_rut
+        WHERE p.estado IN ('abierto','atrasado')
+          AND p.usuario_rut = ANY($1)
+          AND e.entidad_id = $2
+          AND e.estado NOT IN ('disponible','en_revision','mantencion')
+        ORDER BY r2.fecha_fin NULLS LAST`, [miembros, req.sede])).rows;
+    if (pend.length)
+      return res.status(409).json({
+        error: 'El grupo tiene equipos pendientes de devolución física. Regulariza las devoluciones antes de un nuevo retiro.',
+        codigo: 'PENDIENTE_DEVOLUCION',
+        deeplink: 'recibir',
+        pendientes: pend.map(x => ({
+          reserva: x.reserva, equipo: x.equipo, codigo: x.codigo_qr,
+          responsable: x.responsable, estado: x.estado, devolucion: x.devolucion_comprometida
+        }))
+      });
   } catch (e) { if (!['42703', '42P01'].includes(e.code)) throw e; }
 
   let equipoId = r.equipo_id;
@@ -1101,7 +1124,7 @@ app.get('/api/devoluciones/dashboard', auth, requireRole(...OPERACION), wrap(asy
 
 // Recibir (check-in) — RF-59: daño → bloqueo por reposición + sanción
 app.post('/api/recibir', auth, requireRole(...OPERACION), wrap(async (req, res) => {
-  const { prestamo_id, condicion_retorno, observacion } = req.body || {};
+  const { prestamo_id, condicion_retorno, observacion, rev_min } = req.body || {};
   const p = (await db.query(`SELECT * FROM prestamo WHERE id=$1`, [prestamo_id])).rows[0];
   if (!p) return res.status(404).json({ error: 'Préstamo no encontrado' });
   if (p.estado === 'devuelto') return res.status(409).json({ error: 'El préstamo ya fue devuelto' });
@@ -1126,6 +1149,8 @@ app.post('/api/recibir', auth, requireRole(...OPERACION), wrap(async (req, res) 
         [p.equipo_id])).rows[0];
       if (cfg && Number.isFinite(Number(cfg.minutos_revision))) minRev = Number(cfg.minutos_revision);
     } catch (e) { if (e.code !== '42703') throw e; }
+    // Override por devolución (Jefe de Pañol / pañolero): solo se permite ACORTAR el período.
+    minRev = rules.recortarRevision(rev_min, minRev);
     try {
       await db.query(
         `UPDATE equipo SET estado='en_revision', condicion=$2,
@@ -2090,6 +2115,13 @@ app.delete('/api/tareas/:id', auth, requireRole('docente', 'admin'), wrap(async 
   const t = (await db.query(`SELECT t.docente_rut FROM tarea t JOIN asignatura a ON a.id=t.asignatura_id JOIN carrera c ON c.id=a.carrera_id WHERE t.id=$1 AND c.entidad_id=$2`, [req.params.id, req.sede])).rows[0];
   if (!t) return res.status(404).json({ error: 'Tarea no encontrada' });
   if (req.user.rol === 'docente' && t.docente_rut !== req.user.rut) return res.status(403).json({ error: 'No es tu tarea' });
+  // Regla: una tarea con reservas asociadas no se puede eliminar.
+  try {
+    const n = (await db.query(`SELECT count(*)::int n FROM reserva WHERE tarea_id=$1`, [req.params.id])).rows[0].n;
+    if (n > 0) return res.status(409).json({
+      error: `La tarea tiene ${n} reserva(s) asociada(s); no se puede eliminar. Puedes modificarla, o anular/gestionar primero las reservas.`,
+      codigo: 'TAREA_CON_RESERVAS', reservas: n });
+  } catch (e) { if (!['42703', '42P01'].includes(e.code)) throw e; }
   await db.query(`DELETE FROM tarea WHERE id=$1`, [req.params.id]);
   res.json({ ok: true });
 }));
@@ -2605,7 +2637,7 @@ app.get('/api/sedes', auth, wrap(async (req, res) => {
   const ids = await sedesScope(req);
   const cols = 'id, nombre, bodega_label, activo';
   // Campos de política por sede (migración 13 y 15). Fallback si aún no se migran.
-  const colsPol = `${cols}, horas_anticipacion, permite_solicitud_especial, horas_anticipacion_excepcional, rol_autoriza_especial`;
+  const colsPol = `${cols}, horas_anticipacion, permite_solicitud_especial, horas_anticipacion_excepcional, rol_autoriza_especial, minutos_revision, bloque_minutos, ventana_diurna_ini, ventana_diurna_fin, ventana_vesp_ini, ventana_vesp_fin`;
   let sedes = [];
   if (ids.length) {
     try {
@@ -2626,6 +2658,23 @@ app.get('/api/sedes', auth, wrap(async (req, res) => {
 const ROLES_AUTORIZA = ['docente', 'jefe_panol', 'admin'];
 const normRolAutoriza = (v) => ROLES_AUTORIZA.includes(v) ? v : 'docente';
 
+// Parámetros horarios por sede (admin): ventanas de reserva + minutos de revisión.
+const _hhmm = (v) => (typeof v === 'string' && /^([01]?\d|2[0-3]):[0-5]\d$/.test(v.trim())) ? v.trim() : null;
+const _posInt = (v, min, max) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= min && n <= max ? n : null; };
+async function guardarParamsSede(id, b) {
+  const sets = [], vals = [id]; let i = 1;
+  const add = (col, val) => { if (val !== null && val !== undefined) { i++; sets.push(`${col}=$${i}`); vals.push(val); } };
+  add('minutos_revision', _posInt(b.minutos_revision, 1, 1440));
+  add('bloque_minutos', _posInt(b.bloque_minutos, 5, 240));
+  add('ventana_diurna_ini', _hhmm(b.ventana_diurna_ini));
+  add('ventana_diurna_fin', _hhmm(b.ventana_diurna_fin));
+  add('ventana_vesp_ini', _hhmm(b.ventana_vesp_ini));
+  add('ventana_vesp_fin', _hhmm(b.ventana_vesp_fin));
+  if (sets.length < 1) return;
+  try { await db.query(`UPDATE entidad SET ${sets.join(', ')} WHERE id=$1`, vals); }
+  catch (e) { if (!['42703', '42P01'].includes(e.code)) throw e; }
+}
+
 app.post('/api/admin/sedes', auth, requireRole('admin'), wrap(async (req, res) => {
   const { nombre, bodega_label, horas_anticipacion,
           permite_solicitud_especial, horas_anticipacion_excepcional, rol_autoriza_especial } = req.body || {};
@@ -2640,6 +2689,7 @@ app.post('/api/admin/sedes', auth, requireRole('admin'), wrap(async (req, res) =
          permite_solicitud_especial, horas_anticipacion_excepcional, rol_autoriza_especial)
        VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
       [nombre.trim(), (bodega_label && bodega_label.trim()) || 'Pañol', ha, pse, hae, ra])).rows[0];
+    await guardarParamsSede(r.id, req.body);
     res.status(201).json({ id: r.id });
   } catch (e) {
     if (e.code === '23505') return res.status(409).json({ error: 'Ya existe una sede con ese nombre' });
@@ -2666,10 +2716,29 @@ app.put('/api/admin/sedes/:id', auth, requireRole('admin'), wrap(async (req, res
       [req.params.id, nombre.trim(), (bodega_label && bodega_label.trim()) || 'Pañol',
        typeof activo === 'boolean' ? activo : null, ha, pse, hae, ra]);
     if (!r.rowCount) return res.status(404).json({ error: 'Sede no encontrada' });
+    await guardarParamsSede(req.params.id, req.body);
     res.json({ ok: true });
   } catch (e) {
     if (e.code === '23505') return res.status(409).json({ error: 'Ya existe una sede con ese nombre' });
     if (e.code === '42703') return res.status(409).json({ error: 'Falta correr las migraciones 13 y 15 (columnas de política por sede).' });
+    throw e;
+  }
+}));
+
+// Jefe de Pañol: acortar el período de revisión de SU sede (solo reducir).
+app.patch('/api/panol/revision', auth, requireRole('jefe_panol', 'admin'), wrap(async (req, res) => {
+  const nuevo = _posInt((req.body || {}).minutos_revision, 1, 1440);
+  if (nuevo === null) return res.status(400).json({ error: 'Minutos de revisión inválidos (1–1440).' });
+  try {
+    const cur = (await db.query(`SELECT minutos_revision FROM entidad WHERE id=$1`, [req.sede])).rows[0];
+    const actual = cur && Number.isFinite(Number(cur.minutos_revision)) ? Number(cur.minutos_revision) : 60;
+    // El jefe solo puede ACORTAR; el admin puede fijar cualquier valor desde Sedes.
+    if (!rules.puedeFijarRevision(req.user.rol, nuevo, actual))
+      return res.status(409).json({ error: `Solo puedes acortar el período (actual: ${actual} min).` });
+    await db.query(`UPDATE entidad SET minutos_revision=$2 WHERE id=$1`, [req.sede, nuevo]);
+    res.json({ ok: true, minutos_revision: nuevo });
+  } catch (e) {
+    if (['42703', '42P01'].includes(e.code)) return res.status(409).json({ error: 'Falta correr la migración de parámetros por sede.' });
     throw e;
   }
 }));

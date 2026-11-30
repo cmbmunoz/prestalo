@@ -38,7 +38,7 @@ async function api(path, { method = 'GET', body, fresh = false } = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (method !== 'GET') apiCacheClear();            // cualquier cambio invalida la caché
-  if (!res.ok) throw new Error(data.error || 'Error ' + res.status);
+  if (!res.ok) { const err = new Error(data.error || 'Error ' + res.status); err.data = data; err.status = res.status; throw err; }
   if (key) API_CACHE.set(key, { t: Date.now(), data });
   return data;
 }
@@ -1250,7 +1250,9 @@ function viewEntregasPlan(rango = 'hoy', ref = null, keep = null, opts = {}) {
         if (t === 'datos') {
           $('#epConf').onclick = () => modalEntregar(e);
           $('#epScan').onclick = () => modalEntregar(e);
-          $('#epReprog').onclick = () => toast('Reprogramar: disponible desde la agenda de la reserva');
+          $('#epReprog').onclick = () => modalReprogramar(
+            { id: e.id, equipo: e.item || e.equipo, usuario: e.estudiante, fecha_inicio: e.fecha_inicio, fecha_fin: e.fecha_fin },
+            () => viewEntregasPlan());
           $('#epPrep').onclick = () => toast('Pedido marcado como preparado (demo)');
           $('#epParc').onclick = () => toast('Entrega parcial: usa "Entregar" por unidad');
           $('#epCanc').onclick = () => toast('Para cancelar, gestiona la reserva del estudiante');
@@ -1756,7 +1758,7 @@ async function viewAgenda() {
 // Reprogramación de horario de retiro (pañolero / jefe de pañol / admin)
 function toLocalInput(s){ const d=new Date(s); const p=n=>String(n).padStart(2,'0');
   return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; }
-function modalReprogramar(a){
+function modalReprogramar(a, onDone){
   openModal(`<h3>Reprogramar retiro</h3>
     <div class="aviso ok" style="margin-bottom:10px"><b>${escD(a.equipo)}</b><br>${escD(a.usuario)}</div>
     <p class="muted" style="margin-top:0">Coordina el nuevo horario con el estudiante. Se valida la prioridad de clases (bloqueos) y los choques con otras reservas.</p>
@@ -1771,7 +1773,7 @@ function modalReprogramar(a){
         fecha_inicio: new Date($('#rIni').value).toISOString(),
         fecha_fin: new Date($('#rFin').value).toISOString(),
         motivo: $('#rMot').value.trim() || null } });
-      closeModal(); toast('Retiro reprogramado'); viewAgenda();
+      closeModal(); toast('Retiro reprogramado'); (typeof onDone==='function'?onDone:viewAgenda)();
     } catch(e){ $('#rErr').textContent = e.message; }
   };
 }
@@ -1800,7 +1802,22 @@ function modalEntregar(a) {
       }
       await api('/entregar', { method: 'POST', body });
       closeModal(); toast('Entrega registrada'); reloadDash(viewAgenda);
-    } catch (e) { $('#eErr').textContent = e.message; }
+    } catch (e) {
+      const d = e.data || {};
+      if (d.codigo === 'PENDIENTE_DEVOLUCION' && Array.isArray(d.pendientes)) {
+        const filas = d.pendientes.map(p => `<div class="pd-row">
+            <div><b>${escD(p.equipo || 'Equipo')}</b> <span class="pd-cod">${escD(p.codigo || 's/código')}</span></div>
+            <div class="pd-meta">Reserva #${escD(String(p.reserva ?? '—'))} · ${escD(p.responsable || '—')}${p.devolucion ? ' · dev. ' + fmtDate(p.devolucion) : ''} · ${escD(p.estado || '')}</div>
+          </div>`).join('');
+        $('#eErr').innerHTML = `<div class="pd-box">
+            <b>${escD(e.message)}</b>
+            <div class="pd-list">${filas}</div>
+            <button type="button" class="btn sm" id="eGoDev">↩️ Ir a Devoluciones</button>
+          </div>`;
+        const go = document.querySelector('#eGoDev');
+        if (go) go.onclick = () => { closeModal(); viewDevoluciones(); };
+      } else { $('#eErr').textContent = e.message; }
+    }
   };
 }
 
@@ -1858,7 +1875,7 @@ const DEV_CSS = `
 .dev .k.p .vl{color:#0f172a}
 .dev .hhd .b.tl{height:40px;border-radius:10px;padding:0 14px;font-size:13px;font-weight:700;cursor:pointer}
 .dev .hhd #dvCalor{background:#fff;color:var(--brand);border:1px solid #fff}
-.dev .hhd #dvProg{background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.55)}
+.dev .hhd #dvProg,.dev .hhd #dvRev{background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.55)}
 /* ===== Casos de daño abiertos ===== */
 .dev .casos{background:#fff8ec;border:1px solid #f1dcb0;border-left:4px solid #d6a04c;border-radius:14px;padding:14px 16px;margin:0 0 16px}
 .dev .casos .ch{display:flex;gap:10px;align-items:flex-start;margin-bottom:10px}
@@ -2027,6 +2044,7 @@ function renderDev() {
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="b tl" id="dvCalor">🔥 Mapa de calor de demanda</button>
         <button class="b tl" id="dvProg">📅 Devoluciones programadas</button>
+        ${(ME.user.rol === 'jefe_panol' || ME.user.rol === 'admin') ? '<button class="b tl" id="dvRev">⏱️ Período de revisión</button>' : ''}
       </div></div>
     <div class="kpis">
       <div class="k b ${D.fKpi === 'hoy' ? 'sel' : ''}" data-kpi="hoy"><div class="ic">📦</div><div><div class="lb">Devoluciones de hoy</div><div class="vl">${k.hoy}</div><div class="sb">Programadas</div></div></div>
@@ -2066,6 +2084,7 @@ function renderDev() {
   $('#dEstado').value = D.fEstado;
   $('#dvProg').onclick = () => viewDevolucionesProg(DEV.rows);
   $('#dvCalor').onclick = () => viewMapaCalor();
+  if (document.querySelector('#dvRev')) $('#dvRev').onclick = () => modalPeriodoRevision();
   $('#devRoot').querySelectorAll('.k[data-kpi]').forEach(c => c.onclick = () => { const kp = c.dataset.kpi; D.fKpi = (D.fKpi === kp) ? null : kp; D.page = 1; renderDev(); });
   $('#devRoot').querySelectorAll('.tabs button').forEach(b => b.onclick = () => { D.rango = b.dataset.r; D.page = 1; renderDev(); });
   $('#dEstado').onchange = () => { D.fEstado = $('#dEstado').value; D.page = 1; renderDevBody(); };
@@ -2136,6 +2155,34 @@ function modalCerrarCaso(c) {
       toast(r.destino === 'baja' ? 'Caso cerrado · equipo dado de baja' : 'Caso cerrado · equipo disponible');
       viewDevoluciones();
     } catch (e) { btn.disabled = false; btn.textContent = 'Cerrar caso'; toast(e.message || 'No se pudo cerrar el caso'); }
+  };
+}
+
+// Jefe de Pañol / admin: acortar el período de revisión de la sede activa.
+async function modalPeriodoRevision() {
+  let actual = 60;
+  try {
+    const s = await api('/sedes');
+    const mia = (s.sedes || []).find(x => Number(x.id) === Number(SEDE));
+    if (mia && mia.minutos_revision != null) actual = Number(mia.minutos_revision);
+  } catch (_) {}
+  const esJefe = ME.user.rol === 'jefe_panol';
+  openModal(`<h3>Período de revisión de la sede</h3>
+    <p class="muted" style="font-size:13px;margin:-4px 0 12px">Tiempo que un equipo queda «en revisión» tras la devolución antes de volver a disponible. Actual: <b>${actual} min</b>.</p>
+    <div class="field"><label>Nuevo período (min)</label><input id="prMin" type="number" min="1" ${esJefe ? `max="${actual}"` : 'max="1440"'} value="${actual}"></div>
+    ${esJefe ? '<small class="muted">Como Jefe de Pañol solo puedes acortarlo. El administrador fija el valor estándar desde Sedes.</small>' : ''}
+    <div class="err" id="prErr"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+      <button class="btn ghost" id="prCancel">Cancelar</button>
+      <button class="btn" id="prOk">Guardar</button>
+    </div>`);
+  $('#prCancel').onclick = closeModal;
+  $('#prOk').onclick = async () => {
+    $('#prErr').textContent = '';
+    try {
+      const r = await api('/panol/revision', { method: 'PATCH', body: { minutos_revision: Number($('#prMin').value) } });
+      closeModal(); toast('Período de revisión: ' + r.minutos_revision + ' min');
+    } catch (e) { $('#prErr').textContent = e.message || 'No se pudo actualizar'; }
   };
 }
 
@@ -2676,11 +2723,15 @@ function modalRecibir(p) {
         <option value="con_danio">Con daño</option><option value="inoperativo">Inoperativo</option>
       </select></div>
     <div class="field"><label>Observación</label><input id="cObs" placeholder="Opcional"></div>
+    ${(ME.user.rol === 'jefe_panol' || ME.user.rol === 'admin') ? `<div class="field"><label>Revisión (min) — opcional, solo acortar</label><input id="cRev" type="number" min="1" placeholder="Por defecto de la sede"><small class="muted">Deja vacío para usar el período configurado. Solo puede acortarlo.</small></div>` : ''}
     <div class="aviso warn">Si el equipo presenta daño, se bloqueará por reposición y se aplicará sanción automática (RF-59).</div>
     <button class="btn full orange" id="cOk">Confirmar devolución</button>`);
   $('#cOk').onclick = async () => {
+    const revEl = document.querySelector('#cRev');
+    const revVal = revEl && revEl.value ? Number(revEl.value) : undefined;
     const r = await api('/recibir', { method: 'POST', body: { prestamo_id: Number(p.prestamo_id),
-      condicion_retorno: $('#cCond').value, observacion: $('#cObs').value.trim() || null } });
+      condicion_retorno: $('#cCond').value, observacion: $('#cObs').value.trim() || null,
+      ...(Number.isFinite(revVal) ? { rev_min: revVal } : {}) } });
     closeModal();
     toast(r.requiere_reposicion ? 'Devolución con daño: bloqueo por reposición aplicado' : 'Devolución registrada');
     reloadDash(viewRecibir);
@@ -3335,11 +3386,19 @@ async function tareaDetalle(id) {
     ${t.descripcion?`<p style="font-size:13px">${escD(t.descripcion)}</p>`:''}
     ${bodyEquipos}
     ${resHtml}
-    ${docente?`<button class="btn full ghost danger" id="delT" style="margin-top:14px">Eliminar tarea</button>`:''}`);
+    ${docente?`<div style="display:flex;gap:8px;margin-top:14px"><button class="btn ghost" id="modT" style="flex:1">✏️ Modificar</button><button class="btn ghost danger" id="delT" style="flex:1">🗑️ Eliminar</button></div>`:''}`);
   if (!docente) {
     (document.querySelector('#tcats')||document).querySelectorAll('.rsvcat').forEach(b => b.onclick = () => reservarCategoriaForm(id, b.dataset.cid, b.dataset.cnom, t));
   } else {
-    $('#delT').onclick = async () => { if(!confirm('¿Eliminar la tarea?'))return; try{ await api(`/tareas/${id}`,{method:'DELETE'}); closeModal(); toast('Tarea eliminada'); viewTareas(); }catch(e){ toast(e.message||'Error'); } };
+    $('#modT').onclick = () => tareaForm({ id: t.id, asignatura_id: t.asignatura_id, titulo: t.titulo, descripcion: t.descripcion, fecha_inicio: t.fecha_inicio, fecha_fin: t.fecha_fin, tipo: t.tipo, catIds: (cats||[]).map(c=>c.id) });
+    $('#delT').onclick = async () => {
+      if(!confirm('¿Eliminar la tarea?'))return;
+      try{ await api(`/tareas/${id}`,{method:'DELETE'}); closeModal(); toast('Tarea eliminada'); viewTareas(); }
+      catch(e){
+        if (e.data && e.data.codigo === 'TAREA_CON_RESERVAS') { $('#delT').insertAdjacentHTML('afterend', `<div class="err" style="margin-top:8px">${escD(e.message)}</div>`); }
+        else toast(e.message||'Error');
+      }
+    };
   }
 }
 
@@ -3372,26 +3431,28 @@ function reservarCategoriaForm(tareaId, catId, catNom, t) {
   };
 }
 
-async function tareaForm() {
+async function tareaForm(ed = null) {
   const asigs = ME.asignaturas || [];
   if (!asigs.length) { openModal('<h3>Nueva tarea</h3><p class="muted">No tienes asignaturas a cargo. Pide al administrador que te inscriba como docente en una asignatura (menú Académico).</p>'); return; }
-  openModal(`<h3>Nueva tarea</h3>
-    <div class="field"><label>Asignatura</label><select id="tAsig">${asigs.map(a=>`<option value="${a.id}">${escD(a.nombre)}${a.seccion?(' · '+escD(a.seccion)):''}</option>`).join('')}</select></div>
-    <div class="field"><label>Título</label><input id="tTit"></div>
-    <div class="field"><label>Descripción</label><input id="tDesc"></div>
-    <div class="field"><label>Inicio</label><input id="tIni" type="datetime-local"></div>
-    <div class="field"><label>Término</label><input id="tFin" type="datetime-local"></div>
-    <div class="field"><label>Tipo</label><select id="tTipo"><option value="individual">Individual</option><option value="grupal">Grupal</option></select></div>
+  const esEd = !!(ed && ed.id);
+  const preCats = esEd && Array.isArray(ed.catIds) ? ed.catIds.map(Number) : [];
+  openModal(`<h3>${esEd ? 'Editar tarea' : 'Nueva tarea'}</h3>
+    <div class="field"><label>Asignatura</label><select id="tAsig"${esEd ? ' disabled' : ''}>${asigs.map(a=>`<option value="${a.id}"${esEd && Number(ed.asignatura_id)===Number(a.id)?' selected':''}>${escD(a.nombre)}${a.seccion?(' · '+escD(a.seccion)):''}</option>`).join('')}</select></div>
+    <div class="field"><label>Título</label><input id="tTit" value="${esEd ? escD(ed.titulo||'') : ''}"></div>
+    <div class="field"><label>Descripción</label><input id="tDesc" value="${esEd ? escD(ed.descripcion||'') : ''}"></div>
+    <div class="field"><label>Inicio</label><input id="tIni" type="datetime-local" value="${esEd && ed.fecha_inicio ? toLocalInput(ed.fecha_inicio) : ''}"></div>
+    <div class="field"><label>Término</label><input id="tFin" type="datetime-local" value="${esEd && ed.fecha_fin ? toLocalInput(ed.fecha_fin) : ''}"></div>
+    <div class="field"><label>Tipo</label><select id="tTipo"><option value="individual"${esEd && ed.tipo==='individual'?' selected':''}>Individual</option><option value="grupal"${esEd && ed.tipo==='grupal'?' selected':''}>Grupal</option></select></div>
     <label style="font-size:12px;font-weight:600;color:var(--muted)">Categorías habilitadas (solo las elegibles para la asignatura)</label>
     <div id="tCats" style="max-height:170px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px;margin:6px 0 10px"><span class="muted" style="font-size:12.5px">Cargando…</span></div>
-    <button class="btn full" id="tOk">Crear tarea</button><div class="err" id="tE"></div>`);
+    <button class="btn full" id="tOk">${esEd ? 'Guardar cambios' : 'Crear tarea'}</button><div class="err" id="tE"></div>`);
   const cargarCats = async () => {
     const aid = Number($('#tAsig').value);
     $('#tCats').innerHTML = '<span class="muted" style="font-size:12.5px">Cargando…</span>';
     try {
       const cats = await api('/asignaturas/' + aid + '/categorias');
       $('#tCats').innerHTML = cats.length
-        ? cats.map(c=>`<label style="display:flex;gap:8px;align-items:center;font-size:13px;padding:3px 0"><input type="checkbox" class="catchk" value="${c.id}">${escD(c.nombre)} <span class="muted" style="font-size:11px">${c.disponibles} disp. / ${c.total}</span></label>`).join('')
+        ? cats.map(c=>`<label style="display:flex;gap:8px;align-items:center;font-size:13px;padding:3px 0"><input type="checkbox" class="catchk" value="${c.id}"${preCats.includes(Number(c.id))?' checked':''}>${escD(c.nombre)} <span class="muted" style="font-size:11px">${c.disponibles} disp. / ${c.total}</span></label>`).join('')
         : '<span class="muted" style="font-size:12.5px">Esta asignatura no tiene categorías habilitadas (elegibilidad). Pide al administrador que las configure en Académico.</span>';
     } catch(e){ $('#tCats').innerHTML = `<span class="muted" style="font-size:12.5px">${escD(e.message||'Error')}</span>`; }
   };
@@ -3404,8 +3465,10 @@ async function tareaForm() {
       fecha_inicio:$('#tIni').value, fecha_fin:$('#tFin').value, tipo:$('#tTipo').value, categorias };
     if(!body.titulo||!body.fecha_inicio||!body.fecha_fin){ $('#tE').textContent='Título y fechas son obligatorios'; return; }
     if(!categorias.length){ $('#tE').textContent='Selecciona al menos una categoría habilitada'; return; }
-    try { await api('/tareas',{method:'POST',body}); closeModal(); toast('Tarea creada'); viewTareas(); }
-    catch(e){ $('#tE').textContent=e.message||'Error'; }
+    try {
+      if (esEd) { await api('/tareas/'+ed.id,{method:'PUT',body}); closeModal(); toast('Tarea actualizada'); viewTareas(); }
+      else { await api('/tareas',{method:'POST',body}); closeModal(); toast('Tarea creada'); viewTareas(); }
+    } catch(e){ $('#tE').textContent=e.message||'Error'; }
   };
 }
 
@@ -3885,9 +3948,11 @@ async function viewSedes() {
     <p class="muted">Administra las sedes (instituciones/campus). Cambia la sede activa desde el selector de la barra superior para gestionar sus datos.</p>
     <button class="btn" id="seNew" style="margin-bottom:14px">+ Nueva sede</button>
     <div id="seList"><p class="muted">Cargando…</p></div>`);
+  let SEDES = [];
   const cargar = async () => {
     const s = await api('/sedes');
     const sedes = s.sedes || [];
+    SEDES = sedes;
     const rolTxt = { docente: 'Docente', jefe_panol: 'Jefe de pañol', admin: 'Admin' };
     $('#seList').innerHTML = sedes.map(x => {
       const pse = x.permite_solicitud_especial !== false;
@@ -3903,6 +3968,12 @@ async function viewSedes() {
   };
   function form(id, nombre, bodega, activo, horas, pse, hae, ra) {
     const permite = id ? (pse !== false) : true;
+    const px = (id ? (SEDES.find(s => String(s.id) === String(id)) || {}) : {});
+    const hm = (v, d) => (typeof v === 'string' && v.length >= 5) ? v.slice(0, 5) : d;   // 'HH:MM:SS' → 'HH:MM'
+    const mr  = px.minutos_revision != null ? px.minutos_revision : 60;
+    const bm  = px.bloque_minutos != null ? px.bloque_minutos : 30;
+    const vdi = hm(px.ventana_diurna_ini, '08:00'), vdf = hm(px.ventana_diurna_fin, '18:35');
+    const vvi = hm(px.ventana_vesp_ini, '18:40'),  vvf = hm(px.ventana_vesp_fin, '22:00');
     const rolSel = (r) => `<option value="docente"${(ra||'docente')==='docente'?' selected':''}>Docente</option><option value="jefe_panol"${ra==='jefe_panol'?' selected':''}>Jefe de pañol</option><option value="admin"${ra==='admin'?' selected':''}>Admin</option>`;
     openModal(`<h3>${id ? 'Editar' : 'Nueva'} sede</h3>
       <div class="field"><label>Nombre</label><input id="seN" value="${id ? escD(nombre) : ''}" placeholder="UST Santiago Centro"></div>
@@ -3913,6 +3984,19 @@ async function viewSedes() {
       <div class="toggle"><input type="checkbox" id="sePSE" ${permite ? 'checked' : ''}><label for="sePSE" style="margin:0">Esta sede permite solicitudes excepcionales</label></div>
       <div class="field"><label>Plazo mínimo excepcional (horas)</label><input id="seHAE" type="number" min="0" value="${id ? (hae || 0) : 0}" placeholder="0"><small class="muted">0 = sin límite de tiempo; la excepción queda sujeta a autorización y disponibilidad.</small></div>
       <div class="field"><label>Quién autoriza las excepciones</label><select id="seRA">${rolSel(ra)}</select></div>
+      <hr style="border:none;border-top:1px solid var(--line,#e5e7eb);margin:14px 0">
+      <p class="muted" style="margin:0 0 8px;font-weight:600">Horario de reservas del catálogo</p>
+      <div class="row2" style="display:flex;gap:10px">
+        <div class="field" style="flex:1"><label>Jornada diurna — desde</label><input id="seVDI" type="time" value="${vdi}"></div>
+        <div class="field" style="flex:1"><label>hasta</label><input id="seVDF" type="time" value="${vdf}"></div>
+      </div>
+      <div class="row2" style="display:flex;gap:10px">
+        <div class="field" style="flex:1"><label>Jornada vespertina — desde</label><input id="seVVI" type="time" value="${vvi}"></div>
+        <div class="field" style="flex:1"><label>hasta</label><input id="seVVF" type="time" value="${vvf}"></div>
+      </div>
+      <div class="field"><label>Bloque horario (minutos)</label><input id="seBM" type="number" min="5" max="240" value="${bm}"><small class="muted">Granularidad de los horarios de reserva. Regla común: 30 min.</small></div>
+      <hr style="border:none;border-top:1px solid var(--line,#e5e7eb);margin:14px 0">
+      <div class="field"><label>Minutos de revisión tras la devolución</label><input id="seMR" type="number" min="1" max="1440" value="${mr}"><small class="muted">Tiempo que el equipo queda «en revisión» antes de volver a disponible. Default 60 (1 h). El Jefe de Pañol puede acortarlo.</small></div>
       ${id ? `<hr style="border:none;border-top:1px solid var(--line,#e5e7eb);margin:14px 0"><div class="toggle"><input type="checkbox" id="seA" ${activo ? 'checked' : ''}><label for="seA" style="margin:0">Sede activa</label></div>` : ''}
       <div class="err" id="seErr"></div><button class="btn full" id="seOk">Guardar</button>`);
     $('#seOk').onclick = async () => {
@@ -3923,6 +4007,9 @@ async function viewSedes() {
         permite_solicitud_especial: $('#sePSE').checked,
         horas_anticipacion_excepcional: Number($('#seHAE').value),
         rol_autoriza_especial: $('#seRA').value,
+        ventana_diurna_ini: $('#seVDI').value || null, ventana_diurna_fin: $('#seVDF').value || null,
+        ventana_vesp_ini: $('#seVVI').value || null, ventana_vesp_fin: $('#seVVF').value || null,
+        bloque_minutos: Number($('#seBM').value), minutos_revision: Number($('#seMR').value),
       };
       if (id) body.activo = $('#seA').checked;
       try {
