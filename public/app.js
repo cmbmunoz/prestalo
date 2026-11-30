@@ -432,7 +432,6 @@ async function viewCatalogo() {
     const cards = Object.keys(grupos).map(k => {
       const g = grupos[k], e = g.rep;
       const disp = g.unidades.filter(u => u.estado === 'disponible').length, tot = g.unidades.length;
-      const target = (g.unidades.find(u => u.estado === 'disponible') || e).id;
       const dcls = disp === 0 ? 'bad' : (disp <= 1 ? 'low' : 'ok');
       const dtxt = disp > 0 ? `${disp} disponible${disp > 1 ? 's' : ''}` : 'Sin stock';
       const img = e.foto_referencia
@@ -448,8 +447,7 @@ async function viewCatalogo() {
           <h4 class="cc-name">${escD(e.nombre)}</h4>
         </div>
         <div class="cc-foot">
-          <button class="btn" data-reservar="${target}" ${disp === 0 ? 'disabled' : ''}><span class="material-symbols-outlined">calendar_add_on</span> Solicitar Préstamo</button>
-          <button class="btn ghost cc-ficha" data-ficha="${e.id}" title="Ver ficha"><span class="material-symbols-outlined" style="font-size:20px">description</span></button>
+          <button class="btn" data-ficha="${e.id}"><span class="material-symbols-outlined">description</span> Ficha del equipo</button>
         </div>
       </div>`;
     }).join('');
@@ -458,7 +456,6 @@ async function viewCatalogo() {
   }
   const wrap = $('#catWrap'); wrap.innerHTML = secciones.join('');
   wrap.querySelectorAll('button[data-ficha]').forEach(b => b.onclick = () => fichaEquipo(b.dataset.ficha));
-  wrap.querySelectorAll('button[data-reservar]').forEach(b => b.onclick = () => modalReserva(b.dataset.reservar));
   // Búsqueda y filtro "disponibles ahora" (en el cliente; no cambia la funcionalidad).
   const search = $('#catSearch'), solo = $('#catSolo');
   let onlyDisp = false;
@@ -1834,6 +1831,69 @@ function devEnRango(r, rango) {
   return true;
 }
 
+// ===== Mapa de calor de demanda (simulación) — colores institucionales Santo Tomás =====
+const HEAT_CSS = `
+.heat .hhd{display:flex;flex-direction:column;gap:6px;margin-bottom:18px}
+.heat .volver{align-self:flex-start;background:none;border:0;color:var(--brand);font-weight:700;cursor:pointer;padding:4px 0;font-size:14px}
+.heat h1{font-size:28px;font-weight:800;letter-spacing:-.02em;color:var(--ink);margin:0}
+.heat .hhd p{color:var(--muted);margin:4px 0 0;max-width:70ch;font-size:15px}
+.heat .filtros{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:16px;padding:16px}
+.heat .fl{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:700;color:var(--muted)}
+.heat .fl select{border:1px solid var(--line);border-radius:10px;background:#fff;padding:9px 11px;font:inherit;font-size:14px;color:var(--ink);font-weight:500}
+.heat .fl select:focus{outline:2px solid var(--brand-100);border-color:var(--brand)}
+.heat .hcard{padding:20px 22px}
+.heat .hcard h2{font-size:21px;font-weight:800;letter-spacing:-.02em;margin:0;color:var(--ink)}
+.heat .hcard .sub{color:var(--muted);margin:4px 0 10px;font-size:14px}
+.heat .tablewrap{overflow-x:auto}
+.heat table.hmap{border-collapse:separate;border-spacing:9px;width:100%;min-width:560px}
+.heat table.hmap th{font-size:16px;color:var(--muted);font-weight:700;text-align:center;padding:2px 4px}
+.heat table.hmap th.dia{text-align:left;color:var(--ink);font-size:17px;padding-right:8px}
+.heat .cc{border-radius:13px;padding:18px 8px;text-align:center;font-weight:800;font-size:21px;line-height:1}
+.heat .leyenda{display:flex;align-items:center;gap:7px;justify-content:center;margin-top:18px;color:var(--muted);font-size:13px;font-weight:600;flex-wrap:wrap}
+.heat .leyenda i{width:36px;height:22px;border-radius:6px;display:inline-block}
+.heat .nota{display:flex;gap:9px;align-items:flex-start;background:var(--brand-050);color:var(--brand-dark);border-radius:12px;padding:12px 14px;margin-top:16px;font-size:13.5px}
+`;
+const _HEAT_BASE = [['Lun', [12, 24, 32, 18, 35, 12]], ['Mar', [20, 35, 48, 25, 42, 18]], ['Mié', [18, 40, 65, 30, 58, 20]], ['Jue', [15, 32, 52, 28, 45, 16]], ['Vie', [10, 25, 38, 20, 30, 8]]];
+function _heatFactor(vals) { const s = vals.join('|'); let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return 0.6 + (h % 65) / 100; } // 0.60–1.24
+function viewMapaCalor() {
+  const sedes = (ME.sedes || []).map(s => s.nombre);
+  const HORAS = ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00'];
+  const sel = (id, label, opts) => `<label class="fl"><span>${label}</span><select id="${id}">${opts.map(o => `<option>${escD(o)}</option>`).join('')}</select></label>`;
+  h(`<div class="heat"><style>${HEAT_CSS}</style>
+    <div class="hhd"><button class="volver" id="hBack">← Volver a Devoluciones</button>
+      <div><h1>Mapa de calor de demanda</h1>
+      <p>Permite identificar los horarios de mayor congestión para distribuir mejor los recursos humanos y materiales del pañol.</p></div></div>
+    <div class="card filtros">
+      ${sel('fCarrera', 'Carrera', ['Todas', 'Comunicación Audiovisual', 'Diseño Gráfico', 'Publicidad'])}
+      ${sel('fSede', 'Sede', ['Todas', ...sedes])}
+      ${sel('fAsig', 'Asignatura', ['Todas', 'Producción Audiovisual', 'Iluminación de Estudio', 'Taller de Redes'])}
+      ${sel('fSeccion', 'Sección', ['Todas', 'Sección 01', 'Sección 02', 'Sección 03'])}
+      ${sel('fHerr', 'Herramienta', ['Todas', 'Cámara', 'Trípode', 'Kit iluminación', 'Grabadora', 'Monitor'])}
+      ${sel('fAlumno', 'Alumno', ['Todos', 'Camila Rojas', 'Diego Soto', 'Valentina Pérez'])}
+      ${sel('fPanolero', 'Pañolero', ['Todos', 'Andrés Silva', 'María Vargas'])}
+      ${sel('fPeriodo', 'Período académico', ['2026 · 2º semestre', '2026 · 1º semestre', '2025 · 2º semestre'])}
+    </div>
+    <div class="card hcard">
+      <h2>Demanda por día y horario</h2><p class="sub">Simulación de cantidad de solicitudes</p>
+      <div id="hGrid"></div>
+      <div class="leyenda"><span>Baja demanda</span><i style="background:#eaf4ef"></i><i style="background:#c6e6d8"></i><i style="background:#7fc6ac"></i><i style="background:#1f8e6f"></i><i style="background:#00402f"></i><span>Alta demanda</span></div>
+      <div class="nota"><span class="material-symbols-outlined" style="font-size:19px">insights</span><span>Datos de <b>simulación</b>: al disponer de histórico real, el mapa se alimentará de las solicitudes efectivas por día y bloque, filtrables por los criterios de arriba.</span></div>
+    </div></div>`);
+  const grid = $('#hGrid');
+  const COLS = ['#eaf4ef', '#c6e6d8', '#7fc6ac', '#1f8e6f', '#00402f'];
+  const render = () => {
+    const vals = ['fCarrera', 'fSede', 'fAsig', 'fSeccion', 'fHerr', 'fAlumno', 'fPanolero', 'fPeriodo'].map(id => $('#' + id).value);
+    const factor = _heatFactor(vals);
+    const matriz = _HEAT_BASE.map(([d, arr]) => [d, arr.map(v => Math.round(v * factor))]);
+    const max = Math.max(...matriz.flatMap(([, arr]) => arr), 1);
+    const cell = v => { const r = v / max; const idx = r < .2 ? 0 : r < .4 ? 1 : r < .65 ? 2 : r < .85 ? 3 : 4; return `<td><div class="cc" style="background:${COLS[idx]};color:${idx >= 3 ? '#fff' : '#0f2e24'}">${v}</div></td>`; };
+    grid.innerHTML = `<div class="tablewrap"><table class="hmap"><thead><tr><th></th>${HORAS.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${matriz.map(([d, arr]) => `<tr><th class="dia">${d}</th>${arr.map(cell).join('')}</tr>`).join('')}</tbody></table></div>`;
+  };
+  render();
+  ['fCarrera', 'fSede', 'fAsig', 'fSeccion', 'fHerr', 'fAlumno', 'fPanolero', 'fPeriodo'].forEach(id => $('#' + id).onchange = render);
+  $('#hBack').onclick = () => viewDevoluciones();
+}
+
 async function viewDevoluciones() {
   // Fetch primero (mantiene la vista actual hasta tener datos → sin "Cargando…").
   let d;
@@ -1870,7 +1930,10 @@ function renderDev() {
   const sede = (ME.sedes && (ME.sedes.find(s => s.id === SEDE) || {}).nombre) || 'Sede activa';
   $('#devRoot').innerHTML = `
     <div class="hhd"><div><h1>Devoluciones</h1><p>Control de devoluciones, estado de equipos y cierre de préstamos.</p></div>
-      <button class="b tl" id="dvProg" style="height:40px;border:1px solid #007A5E;background:#007A5E;color:#fff;border-radius:10px;padding:0 14px;font-size:13px;font-weight:700;cursor:pointer">📅 Devoluciones programadas</button></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="b tl" id="dvCalor" style="height:40px;border:1px solid #007A5E;background:#fff;color:#007A5E;border-radius:10px;padding:0 14px;font-size:13px;font-weight:700;cursor:pointer">🔥 Mapa de calor de demanda</button>
+        <button class="b tl" id="dvProg" style="height:40px;border:1px solid #007A5E;background:#007A5E;color:#fff;border-radius:10px;padding:0 14px;font-size:13px;font-weight:700;cursor:pointer">📅 Devoluciones programadas</button>
+      </div></div>
     <div class="kpis">
       <div class="k b ${D.fKpi === 'hoy' ? 'sel' : ''}" data-kpi="hoy"><div class="ic">📦</div><div><div class="lb">Devoluciones de hoy</div><div class="vl">${k.hoy}</div><div class="sb">Programadas</div></div></div>
       <div class="k g ${D.fKpi === 'pendientes' ? 'sel' : ''}" data-kpi="pendientes"><div class="ic">✅</div><div><div class="lb">Pendientes</div><div class="vl">${k.pendientes}</div><div class="sb">Por procesar</div></div></div>
@@ -1907,6 +1970,7 @@ function renderDev() {
     </div>`;
   $('#dEstado').value = D.fEstado;
   $('#dvProg').onclick = () => viewDevolucionesProg(DEV.rows);
+  $('#dvCalor').onclick = () => viewMapaCalor();
   $('#devRoot').querySelectorAll('.k[data-kpi]').forEach(c => c.onclick = () => { const kp = c.dataset.kpi; D.fKpi = (D.fKpi === kp) ? null : kp; D.page = 1; renderDev(); });
   $('#devRoot').querySelectorAll('.tabs button').forEach(b => b.onclick = () => { D.rango = b.dataset.r; D.page = 1; renderDev(); });
   $('#dEstado').onchange = () => { D.fEstado = $('#dEstado').value; D.page = 1; renderDevBody(); };
