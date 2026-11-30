@@ -643,6 +643,25 @@ const INVDASH_CSS = `
 .invd .ab.pri{background:var(--b);color:#fff}.invd .ab.out{background:#fff;border:1px solid #d7dce3;color:#374151}
 .invd .dots{border:0;background:transparent;color:#9aa3af;font-size:16px;cursor:pointer;padding:4px 8px}
 .invd .itico{width:26px;height:26px;border-radius:7px;background:#eef1f5;display:inline-flex;align-items:center;justify-content:center;margin-right:7px;vertical-align:middle}
+/* ===== Floating Cards — hero verde + KPIs flotantes (solo imagen) ===== */
+.invd .ihead{position:relative;overflow:hidden;border-radius:18px;color:#fff;padding:24px 26px 66px;margin-bottom:0;background:linear-gradient(115deg,var(--brand-dark),var(--brand-600));box-shadow:0 12px 30px rgba(0,56,46,.18)}
+.invd .ihead::after{content:"";position:absolute;right:-70px;top:-70px;width:240px;height:240px;border-radius:50%;background:rgba(255,255,255,.06);pointer-events:none}
+.invd .ihead .eyebrow{display:block;font-size:11.5px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:#b5d8cd;margin-bottom:8px}
+.invd .ihead h1{color:#fff}
+.invd .ihead p{color:#c6e0d7}
+.invd .ihead .segs{background:rgba(255,255,255,.15)}
+.invd .ihead .segs button{color:#eaf4ef}
+.invd .ihead .segs button.on{background:#fff;color:var(--brand)}
+.invd .ihead .datert{color:#cfe6dd}
+.invd .ihead label{color:#d8ece4}
+.invd .ihead .refpick{background:#fff;color:#1f2937;border-color:rgba(255,255,255,.4)}
+.invd .kpis{position:relative;z-index:2;margin:-50px 14px 16px}
+.invd .kpi,.invd .kpi.b,.invd .kpi.g,.invd .kpi.p,.invd .kpi.r{background:#fff;border:1px solid #e9edf2;box-shadow:0 8px 22px rgba(0,56,46,.08)}
+.invd .kpi:hover{box-shadow:0 12px 28px rgba(0,56,46,.13);transform:translateY(-3px)}
+.invd .kpi.r{border-top:3px solid #d6a04c}
+.invd .kpi.sel{outline:3px solid var(--brand)}
+@media(max-width:900px){.invd .kpis{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:640px){.invd .ihead{padding:20px 16px 60px}.invd .kpis{margin:-44px 6px 14px}}
 `;
 function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 function fmtFechaLarga(d) {
@@ -744,7 +763,7 @@ async function viewInventarioDash(rango = 'hoy', modo = 'programadas', ref = nul
 
   $('#invDash').innerHTML = `
     <div class="ihead">
-      <div><h1>Control de Inventario</h1><p>Gestión operativa de equipos, reservas y entregas del pañol</p></div>
+      <div><span class="eyebrow">Pañol · Santo Tomás</span><h1>Control de Inventario</h1><p>Gestión operativa de equipos, reservas y entregas del pañol</p></div>
       <div style="text-align:right">
         <div class="segs"><button data-r="hoy" class="${rango === 'hoy' ? 'on' : ''}">Hoy</button><button data-r="semana" class="${rango === 'semana' ? 'on' : ''}">Esta semana</button><button data-r="mes" class="${rango === 'mes' ? 'on' : ''}">Este mes</button></div>
         ${rango === 'hoy'
@@ -965,6 +984,15 @@ const ENTP_CSS = `
 .entp .mwk .ml{font-size:12.5px;color:#374151;font-weight:600}
 .entp .mwk .mn{font-size:12px;font-weight:700;color:#2563eb;white-space:nowrap}
 @media print{body *{visibility:hidden}#printArea,#printArea *{visibility:visible}#printArea{position:absolute;left:0;top:0;width:100%}}
+/* ===== Floating Cards — hero verde (solo imagen) ===== */
+.entp .ehead{position:relative;overflow:hidden;border-radius:18px;color:#fff;padding:24px 26px;margin-bottom:16px;background:linear-gradient(115deg,var(--brand-dark),var(--brand-600));box-shadow:0 12px 30px rgba(0,56,46,.18)}
+.entp .ehead::after{content:"";position:absolute;right:-70px;top:-70px;width:240px;height:240px;border-radius:50%;background:rgba(255,255,255,.06);pointer-events:none}
+.entp .ehead .eyebrow{display:block;font-size:11.5px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:#b5d8cd;margin-bottom:6px}
+.entp .ehead h1{color:#fff}
+.entp .ehead p{color:#c6e0d7}
+.entp .ehead .tk{background:rgba(255,255,255,.16);color:#fff}
+.entp .ehead .btns .b.gh{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.4)}
+.entp .ehead .btns .b.pri{background:#fff;color:var(--brand)}
 `;
 function viewEntregasPlan(rango = 'hoy', ref = null, keep = null, opts = {}) {
   const silent = !!opts.silent;
@@ -1096,7 +1124,7 @@ function viewEntregasPlan(rango = 'hoy', ref = null, keep = null, opts = {}) {
 
     $('#epRoot').innerHTML = `
       <div class="ehead">
-        <div class="ti"><div class="tk">🚚</div><div><h1>Planificación y Ejecución de Entregas</h1>
+        <div class="ti"><div class="tk">🚚</div><div><span class="eyebrow">Pañol · Santo Tomás</span><h1>Planificación y Ejecución de Entregas</h1>
           <p>Gestiona las entregas programadas, prepara pedidos, confirma retiros y controla el estado de las reservas.</p></div></div>
         <div class="btns"><button class="b gh" id="epHoy">📅 Hoy</button><button class="b pri" id="epAuto">✨ Automatizar planificación</button></div>
       </div>
@@ -1398,6 +1426,20 @@ const HIST_CSS = `
 .hist .det .rsum .rc b{font-size:17px;font-weight:800;display:block}.hist .det .rsum .rc small{display:block;color:#64748b;font-size:11.5px}
 .hist .det .inc{background:#e7f8ee;border:1px solid #c7ecd4;border-radius:10px;padding:11px;font-size:12.5px;color:#15803d;display:flex;gap:8px;align-items:center}
 .hist .det .inc.bad{background:#fdecec;border-color:#f6cccc;color:#dc2626}
+/* ===== Floating Cards — hero verde + KPIs flotantes (Historial y Devoluciones; solo imagen) ===== */
+.hist .hhd{position:relative;overflow:hidden;border-radius:18px;color:#fff;padding:24px 26px 66px;margin-bottom:0;background:linear-gradient(115deg,var(--brand-dark),var(--brand-600));box-shadow:0 12px 30px rgba(0,56,46,.18)}
+.hist .hhd::after{content:"";position:absolute;right:-70px;top:-70px;width:240px;height:240px;border-radius:50%;background:rgba(255,255,255,.06);pointer-events:none}
+.hist .hhd .eyebrow{display:block;font-size:11.5px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:#b5d8cd;margin-bottom:8px}
+.hist .hhd h1{color:#fff}
+.hist .hhd p{color:#c6e0d7}
+.hist .kpis{position:relative;z-index:2;margin:-50px 14px 16px}
+.hist .k,.hist .k.g,.hist .k.b,.hist .k.r,.hist .k.a,.hist .k.p{background:#fff;border:1px solid #e9edf2;box-shadow:0 8px 22px rgba(0,56,46,.08)}
+.hist .k:hover{box-shadow:0 12px 28px rgba(0,56,46,.13);transform:translateY(-3px)}
+.hist .k .vl,.hist .k.g .vl,.hist .k.b .vl,.hist .k.r .vl,.hist .k.a .vl{color:#0f172a}
+.hist .k.r,.hist .k.a{border-top:3px solid #d6a04c}
+.hist .k.sel{outline:3px solid var(--brand)}
+@media(max-width:1000px){.hist .kpis{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:640px){.hist .hhd{padding:20px 16px 60px}.hist .kpis{margin:-44px 6px 14px}}
 `;
 let HIST = null;
 const ESTADOS = {
@@ -1438,7 +1480,7 @@ function renderHist() {
   const H = HIST; const k = H.kpis;
   const resp = [...new Set(H.rows.map(r => r.panolero).filter(Boolean))];
   $('#histRoot').innerHTML = `
-    <div class="hhd"><div><h1>Historial de entregas</h1><p>Registro y trazabilidad de todas las entregas realizadas por el pañol.</p></div></div>
+    <div class="hhd"><div><span class="eyebrow">Pañol · Santo Tomás</span><h1>Historial de entregas</h1><p>Registro y trazabilidad de todas las entregas realizadas por el pañol.</p></div></div>
     <div class="kpis">
       <div class="k g ${H.fKpi === 'realizadas' ? 'sel' : ''}" data-kpi="realizadas"><div class="ic">✅</div><div><div class="lb">Entregas realizadas</div><div class="vl">${k.realizadas.toLocaleString('es-CL')}</div><div class="sb">Total del período</div></div></div>
       <div class="k b ${H.fKpi === 'pendientes' ? 'sel' : ''}" data-kpi="pendientes"><div class="ic">📅</div><div><div class="lb">Entregas pendientes</div><div class="vl">${k.pendientes}</div><div class="sb">Por entregar</div></div></div>
@@ -1810,6 +1852,13 @@ const DEV_CSS = `
 .dev .qr .qbtns button.wr{background:#fff7ed;border-color:#fed7aa;color:#c2410c}
 .dev .qr .empty{color:#94a3b8;font-size:12.5px;text-align:center;padding:20px 8px}
 .dev . hd2{}
+/* ===== Floating Cards — ajustes Devoluciones (KPI morado + botones del hero) ===== */
+.dev .k.p{background:#fff;border:1px solid #e9edf2;box-shadow:0 8px 22px rgba(0,56,46,.08)}
+.dev .k.p .ic{background:#e7ddfb;color:#7c3aed}
+.dev .k.p .vl{color:#0f172a}
+.dev .hhd .b.tl{height:40px;border-radius:10px;padding:0 14px;font-size:13px;font-weight:700;cursor:pointer}
+.dev .hhd #dvCalor{background:#fff;color:var(--brand);border:1px solid #fff}
+.dev .hhd #dvProg{background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.55)}
 `;
 let DEV = null;
 const DEV_EST = { pendiente: ['pend', '🗂️', 'Pendiente'], atrasada: ['atr', '⏰', 'Atrasada'], incidencia: ['inc', '⚠️', 'Incidencia'], completada: ['ok', '✔️', 'Completada'] };
@@ -1831,7 +1880,7 @@ function devEnRango(r, rango) {
   return true;
 }
 
-// ===== Mapa de calor de demanda (simulación) — colores institucionales Santo Tomás =====
+// ===== Mapa de calor de demanda (datos reales /api/panol/demanda) — colores institucionales Santo Tomás =====
 const HEAT_CSS = `
 .heat .hhd{display:flex;flex-direction:column;gap:6px;margin-bottom:18px}
 .heat .volver{align-self:flex-start;background:none;border:0;color:var(--brand);font-weight:700;cursor:pointer;padding:4px 0;font-size:14px}
@@ -1853,45 +1902,70 @@ const HEAT_CSS = `
 .heat .leyenda i{width:36px;height:22px;border-radius:6px;display:inline-block}
 .heat .nota{display:flex;gap:9px;align-items:flex-start;background:var(--brand-050);color:var(--brand-dark);border-radius:12px;padding:12px 14px;margin-top:16px;font-size:13.5px}
 `;
-const _HEAT_BASE = [['Lun', [12, 24, 32, 18, 35, 12]], ['Mar', [20, 35, 48, 25, 42, 18]], ['Mié', [18, 40, 65, 30, 58, 20]], ['Jue', [15, 32, 52, 28, 45, 16]], ['Vie', [10, 25, 38, 20, 30, 8]]];
-function _heatFactor(vals) { const s = vals.join('|'); let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return 0.6 + (h % 65) / 100; } // 0.60–1.24
+const _HEAT_DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie'];
+const _HEAT_HB = [8, 10, 12, 14, 16, 18];
+const _HEAT_COLS = ['#eaf4ef', '#c6e6d8', '#7fc6ac', '#1f8e6f', '#00402f'];
+// Arma la matriz 5×6 (día × bloque) a partir de las filas {dow,hb,n} del backend.
+function _heatMatriz(rows) {
+  const m = _HEAT_DIAS.map(() => [0, 0, 0, 0, 0, 0]);
+  (rows || []).forEach(({ dow, hb, n }) => {
+    if (dow < 1 || dow > 5) return;
+    let col = _HEAT_HB.indexOf(hb);
+    if (col < 0) col = hb < 8 ? 0 : hb > 18 ? 5 : Math.max(0, _HEAT_HB.findIndex(x => x >= hb)); // encajar en el bloque más cercano
+    m[dow - 1][col] += n;
+  });
+  return m;
+}
 function viewMapaCalor() {
-  const sedes = (ME.sedes || []).map(s => s.nombre);
-  const HORAS = ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00'];
-  const sel = (id, label, opts) => `<label class="fl"><span>${label}</span><select id="${id}">${opts.map(o => `<option>${escD(o)}</option>`).join('')}</select></label>`;
+  const F = { fCarrera: 'carrera', fAsig: 'asignatura', fSeccion: 'seccion', fHerr: 'herramienta', fAlumno: 'alumno', fPanolero: 'panolero', fPeriodo: 'periodo' };
+  const sel = (id, label) => `<label class="fl"><span>${label}</span><select id="${id}"><option>${id === 'fAlumno' || id === 'fPanolero' ? 'Todos' : 'Todas'}</option></select></label>`;
   h(`<div class="heat"><style>${HEAT_CSS}</style>
     <div class="hhd"><button class="volver" id="hBack">← Volver a Devoluciones</button>
       <div><h1>Mapa de calor de demanda</h1>
       <p>Permite identificar los horarios de mayor congestión para distribuir mejor los recursos humanos y materiales del pañol.</p></div></div>
     <div class="card filtros">
-      ${sel('fCarrera', 'Carrera', ['Todas', 'Comunicación Audiovisual', 'Diseño Gráfico', 'Publicidad'])}
-      ${sel('fSede', 'Sede', ['Todas', ...sedes])}
-      ${sel('fAsig', 'Asignatura', ['Todas', 'Producción Audiovisual', 'Iluminación de Estudio', 'Taller de Redes'])}
-      ${sel('fSeccion', 'Sección', ['Todas', 'Sección 01', 'Sección 02', 'Sección 03'])}
-      ${sel('fHerr', 'Herramienta', ['Todas', 'Cámara', 'Trípode', 'Kit iluminación', 'Grabadora', 'Monitor'])}
-      ${sel('fAlumno', 'Alumno', ['Todos', 'Camila Rojas', 'Diego Soto', 'Valentina Pérez'])}
-      ${sel('fPanolero', 'Pañolero', ['Todos', 'Andrés Silva', 'María Vargas'])}
-      ${sel('fPeriodo', 'Período académico', ['2026 · 2º semestre', '2026 · 1º semestre', '2025 · 2º semestre'])}
+      ${sel('fCarrera', 'Carrera')}${sel('fAsig', 'Asignatura')}${sel('fSeccion', 'Sección')}${sel('fHerr', 'Herramienta')}
+      ${sel('fAlumno', 'Alumno')}${sel('fPanolero', 'Pañolero')}${sel('fPeriodo', 'Período académico')}
     </div>
     <div class="card hcard">
-      <h2>Demanda por día y horario</h2><p class="sub">Simulación de cantidad de solicitudes</p>
-      <div id="hGrid"></div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <div><h2>Demanda por día y horario</h2><p class="sub">Cantidad de solicitudes (reservas) · datos vigentes del sistema</p></div>
+        <span class="muted" id="hTot" style="font-size:12.5px"></span>
+      </div>
+      <div id="hGrid"><p class="muted">Cargando…</p></div>
       <div class="leyenda"><span>Baja demanda</span><i style="background:#eaf4ef"></i><i style="background:#c6e6d8"></i><i style="background:#7fc6ac"></i><i style="background:#1f8e6f"></i><i style="background:#00402f"></i><span>Alta demanda</span></div>
-      <div class="nota"><span class="material-symbols-outlined" style="font-size:19px">insights</span><span>Datos de <b>simulación</b>: al disponer de histórico real, el mapa se alimentará de las solicitudes efectivas por día y bloque, filtrables por los criterios de arriba.</span></div>
+      <div class="nota"><span class="material-symbols-outlined" style="font-size:19px">insights</span><span>Se actualiza automáticamente con las reservas registradas. Si un cruce de filtros no tiene solicitudes, aparece en 0.</span></div>
     </div></div>`);
   const grid = $('#hGrid');
-  const COLS = ['#eaf4ef', '#c6e6d8', '#7fc6ac', '#1f8e6f', '#00402f'];
-  const render = () => {
-    const vals = ['fCarrera', 'fSede', 'fAsig', 'fSeccion', 'fHerr', 'fAlumno', 'fPanolero', 'fPeriodo'].map(id => $('#' + id).value);
-    const factor = _heatFactor(vals);
-    const matriz = _HEAT_BASE.map(([d, arr]) => [d, arr.map(v => Math.round(v * factor))]);
-    const max = Math.max(...matriz.flatMap(([, arr]) => arr), 1);
-    const cell = v => { const r = v / max; const idx = r < .2 ? 0 : r < .4 ? 1 : r < .65 ? 2 : r < .85 ? 3 : 4; return `<td><div class="cc" style="background:${COLS[idx]};color:${idx >= 3 ? '#fff' : '#0f2e24'}">${v}</div></td>`; };
-    grid.innerHTML = `<div class="tablewrap"><table class="hmap"><thead><tr><th></th>${HORAS.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${matriz.map(([d, arr]) => `<tr><th class="dia">${d}</th>${arr.map(cell).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const fillOpts = (filtros) => {
+    const map = { fCarrera: 'carreras', fAsig: 'asignaturas', fSeccion: 'secciones', fHerr: 'herramientas', fAlumno: 'alumnos', fPanolero: 'panoleros', fPeriodo: 'periodos' };
+    Object.entries(map).forEach(([id, key]) => {
+      const el = $('#' + id); if (!el) return;
+      const cur = el.value, todos = (id === 'fAlumno' || id === 'fPanolero') ? 'Todos' : 'Todas';
+      const opts = [todos, ...(filtros[key] || [])];
+      el.innerHTML = opts.map(o => `<option ${o === cur ? 'selected' : ''}>${escD(o)}</option>`).join('');
+    });
   };
-  render();
-  ['fCarrera', 'fSede', 'fAsig', 'fSeccion', 'fHerr', 'fAlumno', 'fPanolero', 'fPeriodo'].forEach(id => $('#' + id).onchange = render);
+  const paint = (rows, total) => {
+    const m = _heatMatriz(rows);
+    const max = Math.max(...m.flat(), 1);
+    const cell = v => { const r = v / max; const idx = r < .2 ? 0 : r < .4 ? 1 : r < .65 ? 2 : r < .85 ? 3 : 4; return `<td><div class="cc" style="background:${_HEAT_COLS[idx]};color:${idx >= 3 ? '#fff' : '#0f2e24'}">${v}</div></td>`; };
+    grid.innerHTML = `<div class="tablewrap"><table class="hmap"><thead><tr><th></th>${_HEAT_HB.map(x => `<th>${String(x).padStart(2, '0')}:00</th>`).join('')}</tr></thead><tbody>${m.map((arr, i) => `<tr><th class="dia">${_HEAT_DIAS[i]}</th>${arr.map(cell).join('')}</tr>`).join('')}</tbody></table></div>`;
+    $('#hTot').textContent = (total || 0) + ' solicitud' + ((total || 0) === 1 ? '' : 'es') + ' en total';
+  };
+  const load = async () => {
+    const qs = Object.entries(F).map(([id, key]) => { const el = $('#' + id); return el && el.value && !/^Tod/.test(el.value) ? `${key}=${encodeURIComponent(el.value)}` : ''; }).filter(Boolean).join('&');
+    try {
+      const d = await api('/panol/demanda' + (qs ? '?' + qs : ''), { fresh: true });
+      fillOpts(d.filtros || {});
+      paint(d.matriz, d.total);
+    } catch (e) { grid.innerHTML = `<p class="err">No se pudo cargar la demanda: ${escD(e.message)}</p>`; }
+  };
+  load();
+  Object.keys(F).forEach(id => $('#' + id).onchange = load);
   $('#hBack').onclick = () => viewDevoluciones();
+  // Actualización automática mientras la vista esté abierta (se detiene al cambiar de vista).
+  DASH_POLL = setInterval(load, 60000);
 }
 
 async function viewDevoluciones() {
@@ -1929,10 +2003,10 @@ function renderDev() {
   const resp = [...new Set(D.rows.map(r => r.panolero).filter(Boolean))];
   const sede = (ME.sedes && (ME.sedes.find(s => s.id === SEDE) || {}).nombre) || 'Sede activa';
   $('#devRoot').innerHTML = `
-    <div class="hhd"><div><h1>Devoluciones</h1><p>Control de devoluciones, estado de equipos y cierre de préstamos.</p></div>
+    <div class="hhd"><div><span class="eyebrow">Pañol · Santo Tomás</span><h1>Devoluciones</h1><p>Control de devoluciones, estado de equipos y cierre de préstamos.</p></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="b tl" id="dvCalor" style="height:40px;border:1px solid #007A5E;background:#fff;color:#007A5E;border-radius:10px;padding:0 14px;font-size:13px;font-weight:700;cursor:pointer">🔥 Mapa de calor de demanda</button>
-        <button class="b tl" id="dvProg" style="height:40px;border:1px solid #007A5E;background:#007A5E;color:#fff;border-radius:10px;padding:0 14px;font-size:13px;font-weight:700;cursor:pointer">📅 Devoluciones programadas</button>
+        <button class="b tl" id="dvCalor">🔥 Mapa de calor de demanda</button>
+        <button class="b tl" id="dvProg">📅 Devoluciones programadas</button>
       </div></div>
     <div class="kpis">
       <div class="k b ${D.fKpi === 'hoy' ? 'sel' : ''}" data-kpi="hoy"><div class="ic">📦</div><div><div class="lb">Devoluciones de hoy</div><div class="vl">${k.hoy}</div><div class="sb">Programadas</div></div></div>

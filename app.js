@@ -898,6 +898,55 @@ app.get('/api/panol/dashboard', auth, requireRole(...OPERACION), wrap(async (req
     prog_hoy, prog_semana, prog_mes, entregas, reservas_pend, devoluciones, entregadas_hoy, stock_bajo, en_revision });
 }));
 
+// Mapa de calor de demanda: cantidad de solicitudes (reservas) por día de semana
+// (Lun–Vie) y bloque horario, con filtros reales. Se alimenta de los datos vigentes.
+app.get('/api/panol/demanda', auth, wrap(async (req, res) => {
+  const sede = req.sede;
+  const q = req.query || {};
+  const params = [sede];
+  const where = [`COALESCE(e.entidad_id,u.entidad_id)=$1`, `EXTRACT(ISODOW FROM r.fecha_inicio) BETWEEN 1 AND 5`];
+  const add = (col, val) => { if (val && val !== 'Todas' && val !== 'Todos') { params.push(val); where.push(`${col}=$${params.length}`); } };
+  add('a.nombre', q.asignatura);
+  add('c.nombre', q.carrera);
+  add('a.seccion', q.seccion);
+  add('cat.nombre', q.herramienta);
+  add('u.nombre', q.alumno);
+  add('pa.nombre', q.panolero);
+  if (q.periodo && q.periodo !== 'Todos') {
+    params.push(q.periodo);
+    where.push(`(EXTRACT(YEAR FROM r.fecha_inicio)||' · '||CASE WHEN EXTRACT(MONTH FROM r.fecha_inicio)<=6 THEN '1º' ELSE '2º' END||' semestre')=$${params.length}`);
+  }
+  const base = `FROM reserva r
+    JOIN usuario u ON u.rut=r.usuario_rut
+    LEFT JOIN equipo e ON e.id=r.equipo_id
+    LEFT JOIN asignatura a ON a.id=r.asignatura_id
+    LEFT JOIN carrera c ON c.id=a.carrera_id
+    LEFT JOIN categoria cat ON cat.id=COALESCE(r.categoria_id, e.categoria_id)
+    LEFT JOIN prestamo pr ON pr.reserva_id=r.id
+    LEFT JOIN usuario pa ON pa.rut=pr.panolero_rut
+    WHERE ${where.join(' AND ')}`;
+  let matriz = [];
+  try {
+    matriz = (await db.query(
+      `SELECT EXTRACT(ISODOW FROM r.fecha_inicio)::int dow,
+              (FLOOR(EXTRACT(HOUR FROM r.fecha_inicio)/2)*2)::int hb, count(*)::int n
+       ${base} GROUP BY dow, hb`, params)).rows;
+  } catch (e) { if (!['42703', '42P01'].includes(e.code)) throw e; }
+  const opt = async (sql) => { try { return (await db.query(sql, [sede])).rows.map(r => r.v).filter(Boolean); } catch (_) { return []; } };
+  const [carreras, asignaturas, secciones, herramientas, alumnos, panoleros, periodos] = await Promise.all([
+    opt(`SELECT DISTINCT c.nombre v FROM carrera c WHERE c.entidad_id=$1 ORDER BY 1`),
+    opt(`SELECT DISTINCT a.nombre v FROM asignatura a JOIN carrera c ON c.id=a.carrera_id WHERE c.entidad_id=$1 ORDER BY 1`),
+    opt(`SELECT DISTINCT a.seccion v FROM asignatura a JOIN carrera c ON c.id=a.carrera_id WHERE c.entidad_id=$1 AND a.seccion IS NOT NULL ORDER BY 1`),
+    opt(`SELECT DISTINCT cat.nombre v FROM categoria cat JOIN equipo e ON e.categoria_id=cat.id WHERE e.entidad_id=$1 ORDER BY 1`),
+    opt(`SELECT DISTINCT nombre v FROM usuario WHERE entidad_id=$1 AND rol='alumno' ORDER BY 1 LIMIT 100`),
+    opt(`SELECT DISTINCT nombre v FROM usuario WHERE entidad_id=$1 AND rol IN ('panolero','jefe_panol') ORDER BY 1`),
+    opt(`SELECT DISTINCT (EXTRACT(YEAR FROM r.fecha_inicio)||' · '||CASE WHEN EXTRACT(MONTH FROM r.fecha_inicio)<=6 THEN '1º' ELSE '2º' END||' semestre') v
+         FROM reserva r JOIN usuario u ON u.rut=r.usuario_rut LEFT JOIN equipo e ON e.id=r.equipo_id
+         WHERE COALESCE(e.entidad_id,u.entidad_id)=$1 ORDER BY 1 DESC`),
+  ]);
+  res.json({ matriz, total: matriz.reduce((s, x) => s + x.n, 0), filtros: { carreras, asignaturas, secciones, herramientas, alumnos, panoleros, periodos } });
+}));
+
 // Historial de entregas (préstamos) de la sede.
 app.get('/api/entregas/historial', auth, requireRole(...OPERACION), wrap(async (req, res) => {
   const sede = req.sede;
