@@ -34,7 +34,24 @@ a{color:var(--brand);text-decoration:none}
 .hidden{display:none!important}
 ::selection{background:var(--brand-100)}
 :focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:6px}
-h2.page{margin:2px 0 16px;font-size:22px;font-weight:700;letter-spacing:-.02em}
+/* Cabecera de página unificada — hero Floating Cards (verde institucional).
+   Aplica a todas las vistas que usan <h2 class="page">. */
+h2.page{position:relative;overflow:hidden;margin:0 0 18px;padding:20px 24px;border-radius:16px;
+  background:linear-gradient(115deg,var(--brand-dark),var(--brand-600));color:#fff;
+  font-size:23px;font-weight:800;letter-spacing:-.02em;box-shadow:0 12px 30px rgba(0,56,46,.18)}
+h2.page::after{content:"";position:absolute;right:-60px;top:-60px;width:200px;height:200px;border-radius:50%;background:rgba(255,255,255,.06);pointer-events:none}
+@media(max-width:600px){h2.page{padding:16px 18px;font-size:20px}}
+/* Atajo del alumno en Anuncios → tareas asignadas */
+.an-cta{display:flex;align-items:center;gap:14px;width:100%;text-align:left;cursor:pointer;
+  margin:4px 0 16px;padding:14px 16px;border-radius:14px;border:1px solid var(--brand-100);
+  background:var(--brand-050);color:var(--brand-dark);transition:.16s var(--ease),transform .12s}
+.an-cta:hover{background:#dcefe7;transform:translateY(-1px);box-shadow:0 8px 22px rgba(0,56,46,.1)}
+.an-cta>.material-symbols-outlined{font-size:26px;color:var(--brand);flex:0 0 auto}
+.an-cta .an-cta-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.an-cta .an-cta-txt b{font-size:14.5px;font-weight:700}
+.an-cta .an-cta-txt small{font-size:12px;color:var(--brand-600)}
+.an-cta .an-cta-go{font-size:22px;color:var(--brand);flex:0 0 auto}
+.muted{color:var(--muted)}
 .muted{color:var(--muted)}
 h3,h4{letter-spacing:-.01em}
 

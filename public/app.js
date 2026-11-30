@@ -2659,7 +2659,7 @@ function renderProgDetail() {
 
 // ----- Pañolero: Recibir (naranja) — legado -----
 async function viewRecibir() {
-  h(`<h2 class="page" style="color:var(--recibir)">Recibir devoluciones</h2><div id="list"></div>`);
+  h(`<h2 class="page">Recibir devoluciones</h2><div id="list"></div>`);
   const pr = await api('/por-recibir');
   if (!pr.length) { $('#list').innerHTML = '<p class="muted">No hay equipos por recibir.</p>'; return; }
   $('#list').innerHTML = pr.map((p, i) => `<div class="row"><div class="ava">${icon(p.categoria)}</div>
@@ -3769,10 +3769,17 @@ async function delCatalogo(tipo, id, msg, cb) {
 // ===================== Anuncios (tablón) =====================
 async function viewAnuncios() {
   const esAdmin = ME.user.rol === 'admin';
+  const esAlumno = ME.user.rol === 'alumno';
   h(`<h2 class="page">Anuncios</h2>
     <p class="muted">Avisos del pañol para tu sede.</p>
+    ${esAlumno ? `<button class="an-cta" id="anTareas">
+        <span class="material-symbols-outlined">assignment</span>
+        <span class="an-cta-txt"><b>Reservar equipos para una tarea</b><small>Ve directo a tus tareas asignadas, sin pasar por Mis asignaturas</small></span>
+        <span class="material-symbols-outlined an-cta-go">arrow_forward</span>
+      </button>` : ''}
     ${esAdmin ? '<button class="btn" id="anNew" style="margin-bottom:14px">+ Nuevo anuncio</button>' : ''}
     <div id="anList"><p class="muted">Cargando…</p></div>`);
+  if (esAlumno) $('#anTareas').onclick = () => viewTareas();
   const cargar = async () => {
     const rows = await api('/anuncios');
     marcarAnunciosLeidos(rows); updateAnunciosBadge();   // al abrir, quedan leídos
