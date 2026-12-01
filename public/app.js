@@ -2031,12 +2031,19 @@ async function viewDevoluciones() {
 
 function devFiltradas() {
   const D = DEV; const q = (D.q || '').toLowerCase();
+  // Un KPI seleccionado muestra SU conjunto, independiente del rango y de los demás
+  // filtros (p. ej. "Pendientes" lista todas las devoluciones por procesar).
+  if (D.fKpi) {
+    return D.rows.filter(r => {
+      if (D.fKpi === 'hoy') return !r.devuelto && devEnRango(r, 'hoy');
+      if (D.fKpi === 'pendientes') return !r.devuelto;
+      if (D.fKpi === 'atrasadas') return r.estado === 'atrasada';
+      if (D.fKpi === 'incidencias') return !!r.incidencia;
+      return true;
+    });
+  }
   return D.rows.filter(r => {
     if (!devEnRango(r, D.rango)) return false;
-    if (D.fKpi === 'hoy' && !(!r.devuelto && devEnRango(r, 'hoy'))) return false;
-    if (D.fKpi === 'pendientes' && r.devuelto) return false;
-    if (D.fKpi === 'atrasadas' && r.estado !== 'atrasada') return false;
-    if (D.fKpi === 'incidencias' && !r.incidencia) return false;
     if (D.fEstado !== 'todos' && r.estado !== D.fEstado) return false;
     if (D.fCarr !== 'todas' && (r.asignatura || '') !== D.fCarr) return false;
     if (D.fResp !== 'todos' && (r.panolero || '') !== D.fResp) return false;
@@ -2086,7 +2093,7 @@ function renderDev() {
     <div class="tbar"><div class="srch"><input id="dQ" placeholder="Buscar reserva, alumno, equipo o kit…" value="${escD(D.q)}"></div>
       <button class="b" id="dExport">⬇️ Exportar</button><button class="b" id="dActual">↻ Actualizar</button></div>
     <div class="devgrid">
-      <div class="card"><div class="tbh" style="padding:14px 16px 0"><h3 style="margin:0;font-size:15px">↩️ Devoluciones programadas — ${({ hoy: 'Hoy', semana: 'Esta semana', mes: 'Este mes', todas: 'Todas' })[D.rango]} <span id="dCount" style="color:#64748b;font-weight:600"></span></h3></div>
+      <div class="card"><div class="tbh" style="padding:14px 16px 0"><h3 style="margin:0;font-size:15px">↩️ ${D.fKpi ? ({ hoy: 'Devoluciones de hoy', pendientes: 'Pendientes por procesar', atrasadas: 'Devoluciones atrasadas', incidencias: 'Con incidencias' })[D.fKpi] : 'Devoluciones programadas — ' + ({ hoy: 'Hoy', semana: 'Esta semana', mes: 'Este mes', todas: 'Todas' })[D.rango]} <span id="dCount" style="color:#64748b;font-weight:600"></span></h3></div>
         <div class="tw"><table>
           <thead><tr><th>Reserva ↕</th><th>Alumno ↕</th><th>Equipo / Kit ↕</th><th>Fecha y hora programada ↕</th><th>Estado</th><th>Condición</th><th>Acciones</th></tr></thead>
           <tbody id="dBody"></tbody></table></div>
