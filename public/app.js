@@ -2029,6 +2029,26 @@ async function viewDevoluciones() {
   renderDev();
 }
 
+// Refresco en la MISMA pantalla tras registrar una devolución: actualiza los datos
+// (los pendientes bajan en uno), conserva filtros y rango, y deja listo el panel
+// para procesar el siguiente, sin recargar toda la vista.
+async function refreshDevoluciones() {
+  if (!DEV) return viewDevoluciones();
+  let d;
+  try { d = await api('/devoluciones/dashboard', { fresh: true }); } catch (e) { toast(e.message || 'No se pudo actualizar'); return; }
+  const rows = Array.isArray(d) ? d : (d.rows || []);
+  const kpis = (d && d.kpis) || { hoy: 0, pendientes: rows.length, atrasadas: 0, incidencias: 0 };
+  let casos = [];
+  try { casos = await api('/casos-dano', { fresh: true }); } catch (_) {}
+  Object.assign(DEV, { rows, kpis, casos: Array.isArray(casos) ? casos : [], sel: null, fotos: [], estadoFisico: 'bueno', danos: false, obs: '' });
+  // Si ya no quedan pendientes en el rango actual, mostrar el conjunto "Pendientes".
+  if (!D_tienePendientes() && !DEV.fKpi) DEV.fKpi = 'pendientes';
+  renderDev();
+}
+function D_tienePendientes() {
+  return (DEV.rows || []).some(r => !r.devuelto && devEnRango(r, DEV.rango));
+}
+
 function devFiltradas() {
   const D = DEV; const q = (D.q || '').toLowerCase();
   // Un KPI seleccionado muestra SU conjunto, independiente del rango y de los demás
@@ -2315,8 +2335,8 @@ function renderQuickReturn() {
     if (DEV.danos && cond !== 'inoperativo') cond = 'con_danio';
     try {
       const resp = await api('/recibir', { method: 'POST', body: { prestamo_id: Number(r.id), condicion_retorno: cond, observacion: (DEV.obs || '').trim() || null, ...((DEV.fotos && DEV.fotos.length) ? { fotos: DEV.fotos } : {}) } });
-      toast(resp.requiere_reposicion ? 'Devolución con daño: bloqueo por reposición aplicado' : 'Devolución registrada');
-      viewDevoluciones();
+      toast(resp.requiere_reposicion ? 'Devolución con daño: bloqueo por reposición aplicado' : 'Devolución registrada · continúa con el siguiente');
+      refreshDevoluciones();
     } catch (e) { toast(e.message); }
   };
 }
