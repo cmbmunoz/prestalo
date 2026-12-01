@@ -66,6 +66,13 @@ h2.page::after{content:"";position:absolute;right:-60px;top:-60px;width:200px;he
 .flujo .fp.now{color:var(--brand-dark,#00352A);background:var(--brand-050,#E6F3EE);border-color:var(--brand-100,#BCE3D5)}
 /* Chip resumen del pedido (tarea del alumno) */
 .pedido-chip{display:inline-block;font-size:12.5px;color:var(--brand-dark,#00352A);background:var(--brand-050,#E6F3EE);border:1px solid var(--brand-100,#BCE3D5);border-radius:10px;padding:7px 11px;margin:0 0 10px}
+/* Carga de fotos en la devolución (opcional) */
+.photo-add{display:block;cursor:pointer;text-align:center;border:1.5px dashed #cbd5e1;border-radius:11px;padding:12px;color:#475569;font-size:13px;font-weight:600;background:#f8fafc}
+.photo-add:hover{border-color:var(--brand,#004735);background:var(--brand-050,#E6F3EE)}
+.foto-prev{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.foto-prev .fp-thumb{position:relative;width:64px;height:64px;border-radius:9px;overflow:hidden;border:1px solid #e2e8f0}
+.foto-prev .fp-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.foto-prev .fp-thumb button{position:absolute;top:2px;right:2px;width:20px;height:20px;border:0;border-radius:50%;background:rgba(15,23,42,.72);color:#fff;font-size:13px;line-height:1;cursor:pointer}
 .muted{color:var(--muted)}
 .muted{color:var(--muted)}
 h3,h4{letter-spacing:-.01em}

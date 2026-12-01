@@ -1192,7 +1192,7 @@ app.get('/api/devoluciones/dashboard', auth, requireRole(...OPERACION), wrap(asy
 
 // Recibir (check-in) — RF-59: daño → bloqueo por reposición + sanción
 app.post('/api/recibir', auth, requireRole(...OPERACION), wrap(async (req, res) => {
-  const { prestamo_id, condicion_retorno, observacion, rev_min } = req.body || {};
+  const { prestamo_id, condicion_retorno, observacion, rev_min, fotos } = req.body || {};
   const p = (await db.query(`SELECT * FROM prestamo WHERE id=$1`, [prestamo_id])).rows[0];
   if (!p) return res.status(404).json({ error: 'Préstamo no encontrado' });
   if (p.estado === 'devuelto') return res.status(409).json({ error: 'El préstamo ya fue devuelto' });
@@ -1203,6 +1203,19 @@ app.post('/api/recibir', auth, requireRole(...OPERACION), wrap(async (req, res) 
             requiere_reposicion=$3, observacion=$4 WHERE id=$1`,
     [p.id, condicion_retorno || 'bueno', danio, observacion || null]);
   await db.query(`UPDATE reserva SET estado='completada' WHERE id=$1`, [p.reserva_id]);
+
+  // Fotos de respaldo de la devolución (OPCIONALES), igual que en la entrega →
+  // se guardan en registro_condicion con momento 'devolucion'.
+  const _imgs = Array.isArray(fotos) ? fotos : (fotos ? [fotos] : []);
+  for (const f of _imgs.slice(0, 6)) {
+    if (typeof f !== 'string' || f.length > 5_500_000) continue;
+    if (!/^data:image\/(png|jpe?g|webp);base64,/.test(f) && !/^https?:\/\//.test(f)) continue;
+    try {
+      await db.query(
+        `INSERT INTO registro_condicion (prestamo_id, momento, foto_url, observacion) VALUES ($1,'devolucion',$2,$3)`,
+        [p.id, f, observacion || null]);
+    } catch (e) { if (!['42P01', '42703', '22P02'].includes(e.code)) throw e; break; }
+  }
 
   // Equipo: con daño → mantención; sin daño → «En revisión» por N minutos (liberación
   // automática o manual por el Jefe de Pañol). Si la migración aún no está, cae a 'disponible'.

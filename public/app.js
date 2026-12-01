@@ -2025,7 +2025,7 @@ async function viewDevoluciones() {
   const kpis = (d && d.kpis) || { hoy: 0, pendientes: rows.length, atrasadas: 0, incidencias: 0 };
   let casos = [];
   try { casos = await api('/casos-dano'); } catch (e) { casos = []; }
-  DEV = { rows, kpis, casos: Array.isArray(casos) ? casos : [], rango: 'hoy', fKpi: null, fEstado: 'todos', fCarr: 'todas', fResp: 'todos', fDesde: '', fHasta: '', q: '', sel: null, page: 1, perPage: 8, estadoFisico: 'bueno', danos: false, obs: '', metodo: 'qr' };
+  DEV = { rows, kpis, casos: Array.isArray(casos) ? casos : [], rango: 'hoy', fKpi: null, fEstado: 'todos', fCarr: 'todas', fResp: 'todos', fDesde: '', fHasta: '', q: '', sel: null, page: 1, perPage: 8, estadoFisico: 'bueno', danos: false, obs: '', fotos: [], metodo: 'qr' };
   renderDev();
 }
 
@@ -2240,7 +2240,7 @@ function renderDevBody() {
     tr.onclick = (ev) => {
       const act = ev.target.closest('button')?.dataset.act;
       if (act === 'mas') return;
-      DEV.sel = r; DEV.estadoFisico = 'bueno'; DEV.danos = false; DEV.obs = '';
+      DEV.sel = r; DEV.estadoFisico = 'bueno'; DEV.danos = false; DEV.obs = ''; DEV.fotos = [];
       renderDevBody(); renderQuickReturn();
     };
   });
@@ -2281,7 +2281,10 @@ function renderQuickReturn() {
         <div class="tog"><span class="tg ${DEV.danos ? 'on' : ''}" id="qTog"></span><span id="qTogL">${DEV.danos ? 'Sí' : 'No'}</span></div></div>
     </div>
     <div style="margin-top:10px"><label>Observaciones</label><textarea id="qObs" placeholder="Ingresa observaciones (opcional)…" ${readonly ? 'disabled' : ''}>${escD(r.observacion || '')}</textarea></div>
-    <div style="margin-top:10px"><label>Fotografías (opcional)</label><div class="photo">📷 Agregar fotos<br><span style="color:#94a3b8">JPG, PNG (máx. 5 MB)</span></div></div>
+    <div style="margin-top:10px"><label>Fotografías de respaldo (opcional)</label>
+      ${readonly ? '<div class="photo" style="opacity:.6">Devolución ya registrada</div>' : `<label class="photo-add" for="qFotos">📷 Agregar fotos del estado del equipo<br><span style="color:#94a3b8;font-size:11.5px">JPG/PNG · se comprimen automáticamente · respaldo opcional</span></label>
+      <input type="file" id="qFotos" accept="image/*" multiple capture="environment" style="display:none">`}
+      <div id="qFotoPrev" class="foto-prev">${(DEV.fotos || []).map((f, i) => `<span class="fp-thumb"><img src="${f}" alt="">${readonly ? '' : `<button type="button" data-i="${i}" title="Quitar">×</button>`}</span>`).join('')}</div></div>
     <div class="multas"><span>🧮 Multas o daños</span><span>${r.incidencia ? '<span style="color:#dc2626">Con cargos</span>' : 'Sin cargos'} <b style="margin-left:8px">$0</b></span></div>
     <div class="sect" style="margin:0 0 4px">🖊️ Confirmación</div>
     <div class="conf"><span class="o">✅ Firma digital en pantalla</span><span class="o">○ Confirmación con RUT</span></div>
@@ -2293,6 +2296,16 @@ function renderQuickReturn() {
   if ($('#qTog')) $('#qTog').onclick = () => { DEV.danos = !DEV.danos; renderQuickReturn(); };
   if ($('#qEstado')) { $('#qEstado').value = DEV.estadoFisico; $('#qEstado').onchange = () => { DEV.estadoFisico = $('#qEstado').value; }; }
   if ($('#qObs')) $('#qObs').oninput = () => { DEV.obs = $('#qObs').value; };
+  if (!DEV.fotos) DEV.fotos = [];
+  if ($('#qFotos')) $('#qFotos').onchange = async (ev) => {
+    const files = [...(ev.target.files || [])];
+    for (const file of files) {
+      if (DEV.fotos.length >= 6) { toast('Máximo 6 fotos'); break; }
+      try { DEV.fotos.push(await resizeImage(file, 1280, 0.7)); } catch (_) { toast('No se pudo procesar una imagen'); }
+    }
+    renderQuickReturn();
+  };
+  (document.querySelector('#qFotoPrev') || document).querySelectorAll('button[data-i]').forEach(b => b.onclick = () => { DEV.fotos.splice(Number(b.dataset.i), 1); renderQuickReturn(); });
   $('#qBorr').onclick = () => toast('Borrador guardado');
   $('#qEsc').onclick = () => toast('Incidencia escalada a jefe de pañol');
   $('#qReg').onclick = async () => {
@@ -2301,7 +2314,7 @@ function renderQuickReturn() {
     if (cond === 'observacion') cond = 'bueno';
     if (DEV.danos && cond !== 'inoperativo') cond = 'con_danio';
     try {
-      const resp = await api('/recibir', { method: 'POST', body: { prestamo_id: Number(r.id), condicion_retorno: cond, observacion: (DEV.obs || '').trim() || null } });
+      const resp = await api('/recibir', { method: 'POST', body: { prestamo_id: Number(r.id), condicion_retorno: cond, observacion: (DEV.obs || '').trim() || null, ...((DEV.fotos && DEV.fotos.length) ? { fotos: DEV.fotos } : {}) } });
       toast(resp.requiere_reposicion ? 'Devolución con daño: bloqueo por reposición aplicado' : 'Devolución registrada');
       viewDevoluciones();
     } catch (e) { toast(e.message); }
@@ -2743,15 +2756,33 @@ function modalRecibir(p) {
         <option value="con_danio">Con daño</option><option value="inoperativo">Inoperativo</option>
       </select></div>
     <div class="field"><label>Observación</label><input id="cObs" placeholder="Opcional"></div>
+    <div class="field"><label>Fotos de respaldo (opcional)</label>
+      <label class="photo-add" for="cFotos">📷 Agregar fotos del estado del equipo<br><span style="color:#94a3b8;font-size:11.5px">JPG/PNG · se comprimen automáticamente · sirve como respaldo</span></label>
+      <input type="file" id="cFotos" accept="image/*" multiple capture="environment" style="display:none">
+      <div id="cFotoPrev" class="foto-prev"></div></div>
     ${(ME.user.rol === 'jefe_panol' || ME.user.rol === 'admin') ? `<div class="field"><label>Revisión (min) — opcional, solo acortar</label><input id="cRev" type="number" min="1" placeholder="Por defecto de la sede"><small class="muted">Deja vacío para usar el período configurado. Solo puede acortarlo.</small></div>` : ''}
     <div class="aviso warn">Si el equipo presenta daño, se bloqueará por reposición y se aplicará sanción automática (RF-59).</div>
     <button class="btn full orange" id="cOk">Confirmar devolución</button>`);
+  const _devFotos = [];
+  const pintarFotos = () => {
+    $('#cFotoPrev').innerHTML = _devFotos.map((f, i) => `<span class="fp-thumb"><img src="${f}" alt=""><button type="button" data-i="${i}" title="Quitar">×</button></span>`).join('');
+    $('#cFotoPrev').querySelectorAll('button[data-i]').forEach(b => b.onclick = () => { _devFotos.splice(Number(b.dataset.i), 1); pintarFotos(); });
+  };
+  $('#cFotos').onchange = async (ev) => {
+    const files = [...(ev.target.files || [])];
+    for (const file of files) {
+      if (_devFotos.length >= 6) { toast('Máximo 6 fotos'); break; }
+      try { _devFotos.push(await resizeImage(file, 1280, 0.7)); } catch (_) { toast('No se pudo procesar una imagen'); }
+    }
+    ev.target.value = ''; pintarFotos();
+  };
   $('#cOk').onclick = async () => {
     const revEl = document.querySelector('#cRev');
     const revVal = revEl && revEl.value ? Number(revEl.value) : undefined;
     const r = await api('/recibir', { method: 'POST', body: { prestamo_id: Number(p.prestamo_id),
       condicion_retorno: $('#cCond').value, observacion: $('#cObs').value.trim() || null,
-      ...(Number.isFinite(revVal) ? { rev_min: revVal } : {}) } });
+      ...(Number.isFinite(revVal) ? { rev_min: revVal } : {}),
+      ...(_devFotos.length ? { fotos: _devFotos } : {}) } });
     closeModal();
     toast(r.requiere_reposicion ? 'Devolución con daño: bloqueo por reposición aplicado' : 'Devolución registrada');
     reloadDash(viewRecibir);
