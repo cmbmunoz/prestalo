@@ -18,8 +18,13 @@ const ESTADOS_PRESTAMO_PENDIENTE = ['abierto', 'atrasado'];
 // fechas (kits / solicitudes especiales con varios artículos).
 function esMismoPedido(loan, orden) {
   if (!orden || !loan) return false;
+  // 1) Identificador explícito de pedido (lo más robusto).
+  if (orden.pedido_id != null)
+    return loan.pedido_id != null && Number(loan.pedido_id) === Number(orden.pedido_id);
+  // 2) Respaldo por tarea (filas sin pedido_id).
   if (orden.tarea_id != null)
     return loan.tarea_id != null && Number(loan.tarea_id) === Number(orden.tarea_id);
+  // 3) Respaldo por alumno + ventana de fechas.
   return loan.usuario_rut === orden.usuario_rut
     && String(loan.fecha_inicio) === String(orden.fecha_inicio)
     && String(loan.fecha_fin) === String(orden.fecha_fin);

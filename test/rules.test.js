@@ -39,6 +39,12 @@ test('bloqueo: artículos del MISMO pedido (misma tarea) no se bloquean entre s�
   assert.equal(r.bloqueaPorDevolucion(art1, 1, { tarea_id: 9 }), true);
 });
 
+test('bloqueo: pedido_id explícito agrupa el pedido (robusto ante reprogramación)', () => {
+  const loan = { estado: 'abierto', equipo_estado: 'prestado', entidad_id: 1, pedido_id: 50, tarea_id: null, fecha_inicio: 'X', fecha_fin: 'Y' };
+  assert.equal(r.bloqueaPorDevolucion(loan, 1, { pedido_id: 50 }), false);   // mismo pedido
+  assert.equal(r.bloqueaPorDevolucion(loan, 1, { pedido_id: 99 }), true);    // otro pedido
+});
+
 test('bloqueo: mismo pedido sin tarea (mismo alumno + ventana) no se bloquea', () => {
   const loan = { estado: 'abierto', equipo_estado: 'prestado', entidad_id: 1, tarea_id: null, usuario_rut: '11-1', fecha_inicio: '2026-12-10T09:00:00Z', fecha_fin: '2026-12-10T18:00:00Z' };
   const orden = { tarea_id: null, usuario_rut: '11-1', fecha_inicio: '2026-12-10T09:00:00Z', fecha_fin: '2026-12-10T18:00:00Z' };

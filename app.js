@@ -15,6 +15,30 @@ const mailer = require('./mailer');
 const asistente = require('./asistente');
 const rules = require('./rules');
 
+// ----- Pedido (agrupa los artículos de una tarea / kit / solicitud especial) -----
+// Se asigna con un UPDATE posterior (guardado) para no depender de la columna en
+// los INSERT y tolerar bases aún sin migrar.
+async function mintPedido() {
+  try { return (await db.query(`SELECT nextval('pedido_seq')::int AS id`)).rows[0].id; }
+  catch (e) { if (['42P01', '42703'].includes(e.code)) return null; throw e; }
+}
+async function setPedido(ids, pedido) {
+  if (pedido == null || !Array.isArray(ids) || !ids.length) return;
+  try { await db.query(`UPDATE reserva SET pedido_id=$1 WHERE id = ANY($2)`, [pedido, ids]); }
+  catch (e) { if (!['42P01', '42703'].includes(e.code)) throw e; }
+}
+// Pedido de una tarea para un alumno: reutiliza el existente (aunque reserve en
+// varios clics) o crea uno nuevo.
+async function pedidoDeTarea(tareaId, rut) {
+  try {
+    const ex = (await db.query(
+      `SELECT pedido_id FROM reserva WHERE tarea_id=$1 AND usuario_rut=$2 AND pedido_id IS NOT NULL ORDER BY id LIMIT 1`,
+      [tareaId, rut])).rows[0];
+    if (ex && ex.pedido_id != null) return ex.pedido_id;
+  } catch (e) { if (!['42P01', '42703'].includes(e.code)) throw e; }
+  return mintPedido();
+}
+
 const app = express();
 app.use(express.json({ limit: '6mb' })); // permite foto de referencia (data URI) en la ficha
 app.use(express.static(path.join(__dirname, 'public')));
@@ -453,6 +477,8 @@ app.post('/api/reservas', auth, requireRole('alumno', 'docente'), wrap(async (re
        ON CONFLICT (reserva_id, rut) DO NOTHING`, [r.id, g.nombre, g.rut]);
   }
 
+  await setPedido([r.id], await mintPedido());   // reserva directa = su propio pedido
+
   // Autorización multinivel para recintos (RF-51/53)
   if (esRecinto) {
     await db.query(`INSERT INTO autorizacion (reserva_id, nivel, estado) VALUES ($1,'jefatura_carrera','pendiente'),($1,'direccion_academica','pendiente')`, [r.id]);
@@ -779,12 +805,14 @@ app.post('/api/entregar', auth, requireRole(...OPERACION), wrap(async (req, res)
           AND e.entidad_id = $2
           AND e.estado NOT IN ('disponible','en_revision','mantencion')
           AND NOT (
+            ($7::int IS NOT NULL AND r2.pedido_id IS NOT DISTINCT FROM $7::int)
+            OR
             ($3::int IS NOT NULL AND r2.tarea_id IS NOT DISTINCT FROM $3::int)
             OR
-            ($3::int IS NULL AND r2.usuario_rut = $4 AND r2.fecha_inicio = $5 AND r2.fecha_fin = $6)
+            ($3::int IS NULL AND $7::int IS NULL AND r2.usuario_rut = $4 AND r2.fecha_inicio = $5 AND r2.fecha_fin = $6)
           )
         ORDER BY r2.fecha_fin NULLS LAST`,
-      [miembros, req.sede, r.tarea_id || null, r.usuario_rut, r.fecha_inicio, r.fecha_fin])).rows;
+      [miembros, req.sede, r.tarea_id || null, r.usuario_rut, r.fecha_inicio, r.fecha_fin, r.pedido_id || null])).rows;
     if (pend.length)
       return res.status(409).json({
         error: 'El grupo tiene equipos pendientes de devolución física. Regulariza las devoluciones antes de un nuevo retiro.',
@@ -1986,6 +2014,7 @@ app.post('/api/kits/:id/reservar', auth, requireRole('alumno', 'docente'), wrap(
       }
     }
     await client.query('COMMIT');
+    await setPedido(asignadas, await mintPedido());   // todo el kit = un pedido
     res.status(201).json({ ok: true, reservas: asignadas.length, kit: k.nombre });
   } catch (e) {
     await client.query('ROLLBACK'); throw e;
@@ -2256,6 +2285,7 @@ app.post('/api/tareas/:id/reservar', auth, requireRole('alumno', 'docente'), wra
     if (e.code === '42703' || e.code === '23502') return res.status(409).json({ error: 'Falta correr la migración 17 (reserva por categoría).' });
     throw e;
   }
+  await setPedido(ids, await pedidoDeTarea(req.params.id, req.user.rut));
   res.status(201).json({ id: ids[0], ids, cantidad: ids.length,
     mensaje: `Pedido confirmado: ${ids.length} unidad(es) de "${cat ? cat.nombre : ''}". El pañol asignará las unidades al entregar.` });
 }));
@@ -2474,6 +2504,7 @@ app.post('/api/solicitudes/:id/responder', auth, requireRole('docente', 'jefe_pa
   // Al APROBAR se materializa como reserva(s) confirmada(s). Las de CATEGORÍA quedan sin
   // unidad (el pañolero individualiza al entregar); las legadas por equipo lo marcan reservado.
   let reservas_creadas = 0;
+  const solIds = [];
   if (estado === 'aprobada' && cur.fecha_inicio && cur.fecha_fin) {
     const sol = (await db.query(`SELECT nombre FROM usuario WHERE rut=$1`, [cur.usuario_rut])).rows[0];
     try {
@@ -2486,6 +2517,7 @@ app.post('/api/solicitudes/:id/responder', auth, requireRole('docente', 'jefe_pa
           `INSERT INTO integrante (reserva_id, usuario_rut, nombre, rut, es_responsable)
            VALUES ($1,$2,$3,$4,TRUE) ON CONFLICT (reserva_id, rut) DO NOTHING`,
           [nr.id, cur.usuario_rut, sol ? sol.nombre : cur.usuario_rut, cur.usuario_rut]);
+        solIds.push(nr.id);
         reservas_creadas++;
       }
       for (const row of eqs) {
@@ -2498,8 +2530,10 @@ app.post('/api/solicitudes/:id/responder', auth, requireRole('docente', 'jefe_pa
            VALUES ($1,$2,$3,$4,TRUE) ON CONFLICT (reserva_id, rut) DO NOTHING`,
           [nr.id, cur.usuario_rut, sol ? sol.nombre : cur.usuario_rut, cur.usuario_rut]);
         await db.query(`UPDATE equipo SET estado='reservado' WHERE id=$1`, [row.equipo_id]);
+        solIds.push(nr.id);
         reservas_creadas++;
       }
+      await setPedido(solIds, await mintPedido());   // toda la solicitud = un pedido
     } catch (e) { if (e.code !== '42703' && e.code !== '42P01') throw e; }
   }
   res.json({ ok: true, reservas_creadas });
@@ -2640,6 +2674,7 @@ app.post('/api/admin/pedidos', auth, requireRole(...OPERACION), wrap(async (req,
      VALUES ($1,$2,$3,$4,'confirmada',TRUE,$5) RETURNING id`, [usuario_rut, equipo_id, ini, fin, motivo || 'Pedido presencial'])).rows[0];
   await db.query(`INSERT INTO integrante (reserva_id, usuario_rut, nombre, rut, es_responsable) VALUES ($1,$2,$3,$2,TRUE)`, [r.id, usuario_rut, u.rows[0].nombre]);
   await db.query(`UPDATE equipo SET estado='reservado' WHERE id=$1`, [equipo_id]);
+  await setPedido([r.id], await mintPedido());
   res.status(201).json({ id: r.id });
 }));
 

@@ -32,6 +32,11 @@ const STEPS = [
   // Preparación del pedido (flujo: Preparación → Entrega → Devolución)
   `ALTER TABLE reserva ADD COLUMN IF NOT EXISTS preparada BOOLEAN NOT NULL DEFAULT FALSE`,
   `ALTER TABLE reserva ADD COLUMN IF NOT EXISTS fecha_preparacion TIMESTAMPTZ`,
+  // Identificador explícito de PEDIDO (agrupa los artículos de una tarea / kit /
+  // solicitud especial) para la validación de devoluciones pendientes.
+  `CREATE SEQUENCE IF NOT EXISTS pedido_seq`,
+  `ALTER TABLE reserva ADD COLUMN IF NOT EXISTS pedido_id INTEGER`,
+  `CREATE INDEX IF NOT EXISTS ix_reserva_pedido ON reserva(pedido_id)`,
 ];
 
 async function migrate() {
