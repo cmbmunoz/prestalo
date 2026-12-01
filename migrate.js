@@ -29,6 +29,9 @@ const STEPS = [
   `ALTER TABLE notificacion ADD COLUMN IF NOT EXISTS estado VARCHAR(20) DEFAULT 'pendiente'`,
   // Reserva: asignatura asociada (para el límite de solicitudes por asignatura)
   `ALTER TABLE reserva ADD COLUMN IF NOT EXISTS asignatura_id INTEGER`,
+  // Preparación del pedido (flujo: Preparación → Entrega → Devolución)
+  `ALTER TABLE reserva ADD COLUMN IF NOT EXISTS preparada BOOLEAN NOT NULL DEFAULT FALSE`,
+  `ALTER TABLE reserva ADD COLUMN IF NOT EXISTS fecha_preparacion TIMESTAMPTZ`,
 ];
 
 async function migrate() {

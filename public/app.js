@@ -1211,6 +1211,12 @@ function viewEntregasPlan(rango = 'hoy', ref = null, keep = null, opts = {}) {
       const e = E[sel];
       if (!e) { $('#epEditor').innerHTML = '<p class="muted" style="font-size:13px">Selecciona una entrega en la lista o en “Próximas entregas”.</p>'; return; }
       const [elab] = estadoDe(e);
+      const prep = !!e.preparada;
+      const flujo = `<div class="flujo">
+        <span class="fp done">1 · Reservada</span>
+        <span class="fp ${prep ? 'done' : 'now'}">2 · ${prep ? 'Preparada ✓' : 'Preparación'}</span>
+        <span class="fp ${prep ? 'now' : ''}">3 · Entrega</span>
+        <span class="fp">4 · Devolución</span></div>`;
       const fecha = new Date(e.fecha_inicio);
       $('#epEditor').innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
@@ -1219,8 +1225,9 @@ function viewEntregasPlan(rango = 'hoy', ref = null, keep = null, opts = {}) {
         <div id="edBody"></div>`;
       const tabs = {
         datos: `
+          ${flujo}
           <div class="row2"><div class="fg"><label>N° de reserva *</label><div class="inp">${RES(e.id)}</div></div>
-            <div class="fg"><label>Estado *</label><div class="inp">⏳ ${elab}</div></div></div>
+            <div class="fg"><label>Estado *</label><div class="inp">${prep ? '📦 Preparada' : '⏳ ' + elab}</div></div></div>
           <div class="fg"><label>Estudiante *</label><div class="inp">${escD(e.estudiante)}</div></div>
           <div class="fg"><label>Asignatura *</label><div class="inp">${escD(e.asignatura)}</div></div>
           <div class="row2"><div class="fg"><label>Equipo / Kit *</label><div class="inp">${escD(e.item)}</div></div>
@@ -1233,8 +1240,8 @@ function viewEntregasPlan(rango = 'hoy', ref = null, keep = null, opts = {}) {
           <div style="font-weight:700;font-size:12.5px;margin:10px 0 2px">⚡ Acciones rápidas</div>
           <div class="qa">
             <button class="ok" id="epConf">✅ Confirmar entrega</button>
-            <button class="bl" id="epPrep">📦 Preparar pedido</button>
-            <button id="epReprog">📅 Reprogramar</button>
+            <button class="bl" id="epPrep"${prep ? ' disabled' : ''}>${prep ? '✓ Pedido preparado' : '📦 Preparar pedido'}</button>
+            <button id="epReprog"${prep ? ' disabled title="El pedido ya está preparado"' : ''}>📅 Reprogramar</button>
             <button class="rd" id="epCanc">✖ Cancelar</button>
             <button id="epParc">📝 Registrar entrega parcial</button>
             <button id="epScan">🔳 Escanear / Validar equipo</button>
@@ -1253,7 +1260,13 @@ function viewEntregasPlan(rango = 'hoy', ref = null, keep = null, opts = {}) {
           $('#epReprog').onclick = () => modalReprogramar(
             { id: e.id, equipo: e.item || e.equipo, usuario: e.estudiante, fecha_inicio: e.fecha_inicio, fecha_fin: e.fecha_fin },
             () => viewEntregasPlan());
-          $('#epPrep').onclick = () => toast('Pedido marcado como preparado (demo)');
+          $('#epPrep').onclick = async () => {
+            if (e.preparada) return;
+            try {
+              await api('/reservas/' + e.id + '/preparar', { method: 'POST' });
+              e.preparada = true; toast('Pedido preparado · listo para entregar'); showTab('datos');
+            } catch (err) { toast(err.message || 'No se pudo preparar el pedido'); }
+          };
           $('#epParc').onclick = () => toast('Entrega parcial: usa "Entregar" por unidad');
           $('#epCanc').onclick = () => toast('Para cancelar, gestiona la reserva del estudiante');
           $('#epSave').onclick = () => toast('Sin cambios que guardar');

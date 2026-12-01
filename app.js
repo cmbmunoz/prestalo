@@ -629,11 +629,17 @@ app.put('/api/reservas/:id/reprogramar', auth, requireRole(...OPERACION), wrap(a
   if (fin <= ini) return res.status(400).json({ error: 'La fecha de término debe ser posterior al inicio' });
   if (ini < now) return res.status(400).json({ error: 'La nueva fecha no puede estar en el pasado' });
 
-  // Reserva de la sede activa
+  // Reserva de la sede activa. La sede se resuelve por el equipo (reserva
+  // individualizada) o por el alumno (reserva POR CATEGORÍA, equipo_id NULL),
+  // de modo que también se pueden reprogramar reservas por categoría.
   const r = (await db.query(
-    `SELECT r.*, e.entidad_id FROM reserva r JOIN equipo e ON e.id=r.equipo_id
-     WHERE r.id=$1 AND e.entidad_id=$2`, [req.params.id, req.sede])).rows[0];
-  if (!r) return res.status(404).json({ error: 'Reserva no encontrada' });
+    `SELECT r.*, COALESCE(e.entidad_id, u.entidad_id) AS entidad_id
+       FROM reserva r
+       LEFT JOIN equipo e ON e.id = r.equipo_id
+       JOIN usuario u ON u.rut = r.usuario_rut
+      WHERE r.id = $1`, [req.params.id])).rows[0];
+  if (!r || Number(r.entidad_id) !== Number(req.sede))
+    return res.status(404).json({ error: 'Reserva no encontrada' });
   if (['completada', 'cancelada', 'expirada'].includes(r.estado))
     return res.status(409).json({ error: 'La reserva ya está cerrada' });
 
@@ -642,6 +648,8 @@ app.put('/api/reservas/:id/reprogramar', auth, requireRole(...OPERACION), wrap(a
     `SELECT estado FROM prestamo WHERE reserva_id=$1`, [r.id])).rows[0];
   if (prest && ['abierto', 'atrasado'].includes(prest.estado))
     return res.status(409).json({ error: 'El equipo ya fue entregado; no se puede reprogramar' });
+  if (r.preparada)
+    return res.status(409).json({ error: 'El pedido ya está preparado; no se puede reprogramar.' });
 
   // Bloques de 30 min / jornadas por sede (observaciones nov-2026)
   try {
@@ -676,6 +684,25 @@ app.put('/api/reservas/:id/reprogramar', auth, requireRole(...OPERACION), wrap(a
   res.json({ ok: true, fecha_inicio: ini, fecha_fin: fin });
 }));
 
+// Preparar pedido: avanza el flujo (Preparación → Entrega) y bloquea la reprogramación.
+app.post('/api/reservas/:id/preparar', auth, requireRole(...OPERACION), wrap(async (req, res) => {
+  const r = (await db.query(
+    `SELECT r.estado, r.preparada, COALESCE(e.entidad_id, u.entidad_id) AS entidad_id
+       FROM reserva r LEFT JOIN equipo e ON e.id=r.equipo_id JOIN usuario u ON u.rut=r.usuario_rut
+      WHERE r.id=$1`, [req.params.id])).rows[0];
+  if (!r || Number(r.entidad_id) !== Number(req.sede)) return res.status(404).json({ error: 'Reserva no encontrada' });
+  if (r.estado !== 'confirmada') return res.status(409).json({ error: `La reserva está ${r.estado}; no se puede preparar.` });
+  const prest = (await db.query(`SELECT estado FROM prestamo WHERE reserva_id=$1`, [req.params.id])).rows[0];
+  if (prest && ['abierto', 'atrasado'].includes(prest.estado)) return res.status(409).json({ error: 'El equipo ya fue entregado.' });
+  try {
+    await db.query(`UPDATE reserva SET preparada=TRUE, fecha_preparacion=now() WHERE id=$1`, [req.params.id]);
+  } catch (e) {
+    if (['42703'].includes(e.code)) return res.status(409).json({ error: 'Falta correr la migración de preparación de pedidos.' });
+    throw e;
+  }
+  res.json({ ok: true, preparada: true });
+}));
+
 // ----------------------- Pañolero: agenda / entrega / recepción -----------------------
 app.get('/api/agenda', auth, requireRole(...OPERACION), wrap(async (req, res) => {
   let rows;
@@ -685,7 +712,8 @@ app.get('/api/agenda', auth, requireRole(...OPERACION), wrap(async (req, res) =>
       `SELECT r.id, r.fecha_inicio, r.fecha_fin, r.estado, u.nombre AS usuario, u.rut,
               e.id AS equipo_id, e.nombre AS equipo, e.codigo_qr, e.n_serie, e.marca, e.modelo,
               e.condicion, e.tipo, COALESCE(ce.nombre, cr.nombre) AS categoria,
-              r.categoria_id, (r.equipo_id IS NULL) AS por_individualizar
+              r.categoria_id, (r.equipo_id IS NULL) AS por_individualizar,
+              COALESCE(r.preparada, FALSE) AS preparada, r.fecha_preparacion
        FROM reserva r
        JOIN usuario u ON u.rut=r.usuario_rut
        LEFT JOIN equipo e ON e.id=r.equipo_id

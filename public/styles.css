@@ -59,6 +59,11 @@ h2.page::after{content:"";position:absolute;right:-60px;top:-60px;width:200px;he
 .pd-row b{color:#1f2937}
 .pd-cod{font-size:11.5px;color:#64748b;background:#f1f5f9;border-radius:6px;padding:1px 6px;margin-left:4px}
 .pd-meta{color:#64748b;font-size:11.5px;margin-top:3px}
+/* Indicador de flujo del pedido (entrega programada) */
+.flujo{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.flujo .fp{font-size:11px;font-weight:600;color:#94a3b8;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:999px;padding:4px 10px}
+.flujo .fp.done{color:#fff;background:var(--brand,#004735);border-color:var(--brand,#004735)}
+.flujo .fp.now{color:var(--brand-dark,#00352A);background:var(--brand-050,#E6F3EE);border-color:var(--brand-100,#BCE3D5)}
 .muted{color:var(--muted)}
 .muted{color:var(--muted)}
 h3,h4{letter-spacing:-.01em}
