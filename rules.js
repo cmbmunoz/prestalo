@@ -13,12 +13,26 @@ const ESTADOS_PRESTAMO_PENDIENTE = ['abierto', 'atrasado'];
 // bloquea un nuevo retiro del grupo? Preserva la regla de negocio: bloquea
 // solo si el equipo NO volvió físicamente (evita falsos bloqueos por equipos
 // en revisión / mantención / disponibles) y es de la MISMA sede.
-function bloqueaPorDevolucion(loan, sede) {
+// ¿El préstamo pertenece al MISMO pedido que se está entregando? Un pedido es
+// una tarea (tarea_id) o un conjunto del mismo alumno en la misma ventana de
+// fechas (kits / solicitudes especiales con varios artículos).
+function esMismoPedido(loan, orden) {
+  if (!orden || !loan) return false;
+  if (orden.tarea_id != null)
+    return loan.tarea_id != null && Number(loan.tarea_id) === Number(orden.tarea_id);
+  return loan.usuario_rut === orden.usuario_rut
+    && String(loan.fecha_inicio) === String(orden.fecha_inicio)
+    && String(loan.fecha_fin) === String(orden.fecha_fin);
+}
+
+function bloqueaPorDevolucion(loan, sede, orden) {
   if (!loan) return false;
   const estadoPendiente = ESTADOS_PRESTAMO_PENDIENTE.includes(loan.estado);
   const equipoAunFuera = !ESTADOS_DEVUELTO_FISICO.includes(loan.equipo_estado);
   const mismaSede = (sede == null) || (Number(loan.entidad_id) === Number(sede));
-  return estadoPendiente && equipoAunFuera && mismaSede;
+  // Los artículos del pedido en curso no se cuentan: solo bloquean pedidos ANTERIORES.
+  const otroPedido = !esMismoPedido(loan, orden);
+  return estadoPendiente && equipoAunFuera && mismaSede && otroPedido;
 }
 
 // Filtra una lista de préstamos del grupo dejando solo los que bloquean.
@@ -75,7 +89,7 @@ function validarCantidad(solicitado, disponible) {
 
 module.exports = {
   ESTADOS_DEVUELTO_FISICO, ESTADOS_PRESTAMO_PENDIENTE,
-  bloqueaPorDevolucion, pendientesQueBloquean,
+  bloqueaPorDevolucion, pendientesQueBloquean, esMismoPedido,
   recortarRevision, puedeFijarRevision, dentroDeVentana,
   validarCantidad,
 };

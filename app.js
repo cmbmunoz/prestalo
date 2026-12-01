@@ -761,6 +761,12 @@ app.post('/api/entregar', auth, requireRole(...OPERACION), wrap(async (req, res)
     // ya devueltos (disponible / en revisión / mantención), que no están en manos del alumno
     // (evita falsos bloqueos grupales). Se conserva la regla: si hay equipos realmente sin
     // devolver, no se permite un nuevo retiro.
+    // Se EXCLUYEN los artículos del MISMO pedido en curso (una tarea o una
+    // solicitud especial puede contener varios artículos de distintas categorías
+    // que se entregan uno a uno). El pedido se identifica por:
+    //   - misma tarea (tarea_id), o
+    //   - mismo alumno + misma ventana de fechas (kits y solicitudes especiales).
+    // Así, la validación solo refleja entregas de PEDIDOS ANTERIORES sin devolver.
     const pend = (await db.query(
       `SELECT p.id, r2.id AS reserva, e.codigo_qr, e.nombre AS equipo,
               u.nombre AS responsable, r2.fecha_fin AS devolucion_comprometida, p.estado
@@ -772,7 +778,13 @@ app.post('/api/entregar', auth, requireRole(...OPERACION), wrap(async (req, res)
           AND p.usuario_rut = ANY($1)
           AND e.entidad_id = $2
           AND e.estado NOT IN ('disponible','en_revision','mantencion')
-        ORDER BY r2.fecha_fin NULLS LAST`, [miembros, req.sede])).rows;
+          AND NOT (
+            ($3::int IS NOT NULL AND r2.tarea_id IS NOT DISTINCT FROM $3::int)
+            OR
+            ($3::int IS NULL AND r2.usuario_rut = $4 AND r2.fecha_inicio = $5 AND r2.fecha_fin = $6)
+          )
+        ORDER BY r2.fecha_fin NULLS LAST`,
+      [miembros, req.sede, r.tarea_id || null, r.usuario_rut, r.fecha_inicio, r.fecha_fin])).rows;
     if (pend.length)
       return res.status(409).json({
         error: 'El grupo tiene equipos pendientes de devolución física. Regulariza las devoluciones antes de un nuevo retiro.',

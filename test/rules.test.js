@@ -31,6 +31,21 @@ test('bloqueo: otra sede NO bloquea (segregación multisede)', () => {
   assert.equal(r.bloqueaPorDevolucion({ estado: 'abierto', equipo_estado: 'prestado', entidad_id: 2 }, 1), false);
 });
 
+test('bloqueo: artículos del MISMO pedido (misma tarea) no se bloquean entre sí', () => {
+  const art1 = { estado: 'abierto', equipo_estado: 'prestado', entidad_id: 1, tarea_id: 7 };
+  // Entregando otro artículo de la MISMA tarea 7 → no bloquea
+  assert.equal(r.bloqueaPorDevolucion(art1, 1, { tarea_id: 7 }), false);
+  // Pero un préstamo de OTRA tarea sí bloquea
+  assert.equal(r.bloqueaPorDevolucion(art1, 1, { tarea_id: 9 }), true);
+});
+
+test('bloqueo: mismo pedido sin tarea (mismo alumno + ventana) no se bloquea', () => {
+  const loan = { estado: 'abierto', equipo_estado: 'prestado', entidad_id: 1, tarea_id: null, usuario_rut: '11-1', fecha_inicio: '2026-12-10T09:00:00Z', fecha_fin: '2026-12-10T18:00:00Z' };
+  const orden = { tarea_id: null, usuario_rut: '11-1', fecha_inicio: '2026-12-10T09:00:00Z', fecha_fin: '2026-12-10T18:00:00Z' };
+  assert.equal(r.bloqueaPorDevolucion(loan, 1, orden), false);               // mismo pedido
+  assert.equal(r.bloqueaPorDevolucion(loan, 1, { tarea_id: null, usuario_rut: '11-1', fecha_inicio: '2026-12-01T09:00:00Z', fecha_fin: '2026-12-01T18:00:00Z' }), true); // otra ventana → bloquea
+});
+
 test('bloqueo: devolución parcial deja solo los realmente pendientes', () => {
   const loans = [
     { estado: 'abierto', equipo_estado: 'prestado', entidad_id: 1 },     // pendiente real
