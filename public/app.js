@@ -3379,18 +3379,19 @@ async function tareaDetalle(id) {
   } else {
     // RF-11: el alumno ve un RESUMEN del equipamiento (categorías) y reserva una CATEGORÍA.
     // La unidad física la individualiza el pañol al entregar.
+    const totalPedido = cats.reduce((s, c) => s + (c.reservadas || (c.ya_reservada ? 1 : 0)), 0);
     const items = cats.length
       ? cats.map(c=>{
-          const ya = c.ya_reservada;
-          const sinStock = c.disponibles < 1;
-          const btn = ya
-            ? `<button class="btn sm ghost" disabled>Reservado ✓</button>`
-            : `<button class="btn sm rsvcat" data-cid="${c.id}" data-cnom="${escD(c.nombre)}" ${sinStock?'disabled title="Sin unidades disponibles"':''}>Reservar</button>`;
-          return `<div class="row" style="margin-bottom:6px"><div class="ava">${icon(c.nombre)}</div><div class="info"><b>${escD(c.nombre)}</b><small>${ya?'Ya reservaste esta categoría':c.disponibles+' unidad(es) disponible(s)'}</small></div>${btn}</div>`;
+          const rsv = c.reservadas || (c.ya_reservada ? 1 : 0);
+          const sinStock = c.disponibles < 1;   // disponibles = unidades aún libres
+          const btn = `<button class="btn sm rsvcat" data-cid="${c.id}" data-cnom="${escD(c.nombre)}" data-disp="${c.disponibles}" ${sinStock?'disabled title="Sin unidades disponibles"':''}>${rsv>0?'Reservar más':'Reservar'}</button>`;
+          const estado = rsv>0 ? `<b style="color:var(--brand)">Reservadas: ${rsv}</b> · ${c.disponibles} disponible(s)` : `${c.disponibles} unidad(es) disponible(s)`;
+          return `<div class="row" style="margin-bottom:6px"><div class="ava">${icon(c.nombre)}</div><div class="info"><b>${escD(c.nombre)}</b><small>${estado}</small></div>${btn}</div>`;
         }).join('')
       : '<p class="muted">Sin categorías habilitadas.</p>';
     bodyEquipos = `<h3 style="font-size:15px;margin:12px 0 8px">Equipamiento solicitado para la tarea</h3>
-      <p class="muted" style="font-size:11.5px;margin:-4px 0 8px">Reservas por categoría; el pañol asigna la unidad al entregar. Las fechas coinciden con las de la tarea.</p>
+      <p class="muted" style="font-size:11.5px;margin:-4px 0 8px">Un pedido por tarea; puedes reservar varias unidades por artículo. El pañol asigna cada unidad al entregar.</p>
+      ${totalPedido>0?`<div class="pedido-chip">📦 Tu pedido: <b>${totalPedido}</b> unidad(es) reservada(s) para esta tarea</div>`:''}
       <div id="tcats">${items}</div>`;
   }
   const resHtml = docente ? (d.reservas.length ? `<h3 style="font-size:15px;margin:14px 0 8px">Reservas de alumnos</h3>`+d.reservas.map(r=>`<div class="row" style="margin-bottom:6px"><div class="info"><b>${escD(r.alumno)}</b><small>${escD(r.equipo)} · ${fmtDate(r.fecha_inicio)} → ${fmtDate(r.fecha_fin)}</small></div><span class="pill ${(ESTADO_RES[r.estado]||['','info'])[1]}">${(ESTADO_RES[r.estado]||[r.estado])[0]}</span></div>`).join('') : '<p class="muted" style="margin-top:14px">Aún sin reservas de alumnos.</p>') : '';
@@ -3401,7 +3402,7 @@ async function tareaDetalle(id) {
     ${resHtml}
     ${docente?`<div style="display:flex;gap:8px;margin-top:14px"><button class="btn ghost" id="modT" style="flex:1">✏️ Modificar</button><button class="btn ghost danger" id="delT" style="flex:1">🗑️ Eliminar</button></div>`:''}`);
   if (!docente) {
-    (document.querySelector('#tcats')||document).querySelectorAll('.rsvcat').forEach(b => b.onclick = () => reservarCategoriaForm(id, b.dataset.cid, b.dataset.cnom, t));
+    (document.querySelector('#tcats')||document).querySelectorAll('.rsvcat').forEach(b => b.onclick = () => reservarCategoriaForm(id, b.dataset.cid, b.dataset.cnom, t, Number(b.dataset.disp)));
   } else {
     $('#modT').onclick = () => tareaForm({ id: t.id, asignatura_id: t.asignatura_id, titulo: t.titulo, descripcion: t.descripcion, fecha_inicio: t.fecha_inicio, fecha_fin: t.fecha_fin, tipo: t.tipo, catIds: (cats||[]).map(c=>c.id) });
     $('#delT').onclick = async () => {
@@ -3415,10 +3416,12 @@ async function tareaDetalle(id) {
   }
 }
 
-function reservarCategoriaForm(tareaId, catId, catNom, t) {
+function reservarCategoriaForm(tareaId, catId, catNom, t, disp) {
   const grupal = t.tipo === 'grupal';
-  openModal(`<h3>Reservar categoría: ${escD(catNom)}</h3>
+  const maxQty = Math.max(1, Number(disp) || 1);
+  openModal(`<h3>Reservar: ${escD(catNom)}</h3>
     <p class="muted" style="font-size:12px;margin:-4px 0 8px">Dentro de la tarea · fechas fijadas por el docente · la unidad la asigna el pañol al entregar</p>
+    <div class="field"><label>Cantidad de unidades</label><input id="rQty" type="number" min="1" max="${maxQty}" value="1"><small class="muted">Hasta ${maxQty} unidad(es) disponible(s). Cada unidad se entrega y devuelve por separado dentro del mismo pedido.</small></div>
     <div class="field"><label>Inicio</label><input type="datetime-local" value="${dtLocal(t.fecha_inicio)}" disabled></div>
     <div class="field"><label>Término</label><input type="datetime-local" value="${dtLocal(t.fecha_fin)}" disabled></div>
     ${grupal ? `<label style="font-size:12px;font-weight:600;color:var(--muted)">Integrantes del grupo (deben estar en la misma asignatura y sección)</label>
@@ -3439,7 +3442,9 @@ function reservarCategoriaForm(tareaId, catId, catNom, t) {
     const integrantes = grupal
       ? [...document.querySelectorAll('#tInts .integrantes-row')].map(r=>({ nombre:r.querySelector('.i-nom').value.trim(), rut:r.querySelector('.i-rut').value.trim() })).filter(x=>x.rut)
       : [];
-    try { await api(`/tareas/${tareaId}/reservar`,{method:'POST',body:{categoria_id:Number(catId), integrantes}}); closeModal(); toast('Reserva de categoría confirmada'); tareaDetalle(tareaId); }
+    const qEl = document.querySelector('#rQty');
+    const cantidad = qEl ? Math.max(1, Number(qEl.value) || 1) : 1;
+    try { const r = await api(`/tareas/${tareaId}/reservar`,{method:'POST',body:{categoria_id:Number(catId), integrantes, cantidad}}); closeModal(); toast(r && r.cantidad>1 ? `Pedido confirmado: ${r.cantidad} unidades` : 'Reserva confirmada'); tareaDetalle(tareaId); }
     catch(e){ $('#rE').textContent=e.message||'Error'; }
   };
 }

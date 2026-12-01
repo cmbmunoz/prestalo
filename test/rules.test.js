@@ -56,6 +56,13 @@ test('revisión: jefe solo acorta; admin fija libre', () => {
   assert.equal(r.puedeFijarRevision('panolero', 10, 60), false);
 });
 
+test('cantidad de pedido: entero >= 1 acotado a disponibilidad', () => {
+  assert.deepEqual(r.validarCantidad(3, 5), { qty: 3 });
+  assert.deepEqual(r.validarCantidad(undefined, 5), { qty: 1 });
+  assert.equal(r.validarCantidad(9, 5).error, 'excede_stock');
+  assert.equal(r.validarCantidad(1, 0).error, 'sin_stock');
+});
+
 test('ventana de reserva: horas dentro/fuera de las jornadas configuradas', () => {
   assert.equal(r.dentroDeVentana(9 * 60, {}), true);           // 09:00 diurna
   assert.equal(r.dentroDeVentana(18 * 60 + 36, {}), false);    // 18:36 entre jornadas

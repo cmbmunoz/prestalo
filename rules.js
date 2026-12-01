@@ -62,8 +62,20 @@ function dentroDeVentana(minutosDelDia, cfg) {
   return (m >= dI && m <= dF) || (m >= vI && m <= vF);
 }
 
+// Cantidad de unidades a reservar en un pedido: entero >= 1, acotado a la
+// disponibilidad. Devuelve { qty } o { error } cuando no hay stock suficiente.
+function validarCantidad(solicitado, disponible) {
+  const rem = Math.floor(Number(disponible));
+  if (!Number.isFinite(rem) || rem <= 0) return { error: 'sin_stock' };
+  let q = Math.round(Number(solicitado));
+  if (!Number.isFinite(q) || q < 1) q = 1;
+  if (q > rem) return { error: 'excede_stock', disponibles: rem };
+  return { qty: q };
+}
+
 module.exports = {
   ESTADOS_DEVUELTO_FISICO, ESTADOS_PRESTAMO_PENDIENTE,
   bloqueaPorDevolucion, pendientesQueBloquean,
   recortarRevision, puedeFijarRevision, dentroDeVentana,
+  validarCantidad,
 };

@@ -2018,7 +2018,9 @@ app.get('/api/tareas/:id', auth, wrap(async (req, res) => {
                             WHERE r.categoria_id=c.id AND r.equipo_id IS NULL AND r.estado='confirmada' AND u.entidad_id=$2), 0)
               ) AS disponibles,
               EXISTS (SELECT 1 FROM reserva r WHERE r.tarea_id=$1 AND r.categoria_id=c.id
-                        AND r.usuario_rut=$3 AND r.estado IN ('pendiente','confirmada','en_uso')) AS ya_reservada
+                        AND r.usuario_rut=$3 AND r.estado IN ('pendiente','confirmada','en_uso')) AS ya_reservada,
+              (SELECT count(*)::int FROM reserva r WHERE r.tarea_id=$1 AND r.categoria_id=c.id
+                        AND r.usuario_rut=$3 AND r.estado IN ('pendiente','confirmada','en_uso')) AS reservadas
        FROM tarea_categoria tc JOIN categoria c ON c.id=tc.categoria_id
        WHERE tc.tarea_id=$1 ORDER BY c.nombre`, [req.params.id, req.sede, req.user.rut])).rows;
   } catch (e) {
@@ -2155,7 +2157,7 @@ app.delete('/api/tareas/:id', auth, requireRole('docente', 'admin'), wrap(async 
 }));
 
 app.post('/api/tareas/:id/reservar', auth, requireRole('alumno', 'docente'), wrap(async (req, res) => {
-  const { categoria_id, integrantes } = req.body || {};
+  const { categoria_id, integrantes, cantidad } = req.body || {};
   if (!categoria_id) return res.status(400).json({ error: 'Debes elegir una categoría disponible' });
   const t = (await db.query(`SELECT t.* FROM tarea t JOIN asignatura a ON a.id=t.asignatura_id JOIN carrera c ON c.id=a.carrera_id WHERE t.id=$1 AND c.entidad_id=$2`, [req.params.id, req.sede])).rows[0];
   if (!t) return res.status(404).json({ error: 'Tarea no encontrada' });
@@ -2195,8 +2197,13 @@ app.post('/api/tareas/:id/reservar', auth, requireRole('alumno', 'docente'), wra
        WHERE r.categoria_id=$1 AND r.equipo_id IS NULL AND r.estado='confirmada' AND u.entidad_id=$2`,
       [categoria_id, req.sede])).rows[0].n;
   } catch (e) { if (e.code !== '42703') throw e; } // sin migración 17 → columna categoria_id aún no existe
-  if (disp - resCat <= 0)
+  // Cantidad de unidades del mismo artículo (un pedido puede incluir varias).
+  const vc = rules.validarCantidad(cantidad, disp - resCat);
+  if (vc.error === 'sin_stock')
     return res.status(409).json({ error: `No hay unidades disponibles en la categoría ${cat ? cat.nombre : ''} para las fechas de la tarea.` });
+  if (vc.error === 'excede_stock')
+    return res.status(409).json({ error: `Solo hay ${vc.disponibles} unidad(es) disponible(s) de ${cat ? cat.nombre : 'la categoría'} para las fechas de la tarea.` });
+  const qty = vc.qty;
 
   const sanc = await db.query(`SELECT motivo FROM v_sanciones_vigentes WHERE usuario_rut=$1 AND (asignatura_id IS NULL OR asignatura_id=$2)`, [req.user.rut, t.asignatura_id]);
   if (sanc.rows.length) return res.status(403).json({ error: `Bloqueado por sanción vigente: ${sanc.rows[0].motivo}` });
@@ -2216,22 +2223,29 @@ app.post('/api/tareas/:id/reservar', auth, requireRole('alumno', 'docente'), wra
   const esGrupal = grupo.length > 0;
 
   // RF-11: reserva POR CATEGORÍA (sin individualizar). El pañolero asigna la unidad al entregar.
-  let r;
+  // Un pedido puede incluir varias unidades del mismo artículo: se crea una reserva por
+  // unidad (todas ligadas por tarea_id), de modo que cada unidad se entregue y devuelva
+  // individualmente (QR, estado), pero el alumno las gestiona como un solo pedido.
+  const ids = [];
   try {
-    r = (await db.query(
-      `INSERT INTO reserva (usuario_rut, equipo_id, categoria_id, fecha_inicio, fecha_fin, estado, uso_academico, es_grupal, tarea_id)
-       VALUES ($1,NULL,$2,$3,$4,'confirmada',TRUE,$5,$6) RETURNING id`,
-      [req.user.rut, categoria_id, ini, fin, esGrupal, req.params.id])).rows[0];
+    for (let k = 0; k < qty; k++) {
+      const r = (await db.query(
+        `INSERT INTO reserva (usuario_rut, equipo_id, categoria_id, fecha_inicio, fecha_fin, estado, uso_academico, es_grupal, tarea_id)
+         VALUES ($1,NULL,$2,$3,$4,'confirmada',TRUE,$5,$6) RETURNING id`,
+        [req.user.rut, categoria_id, ini, fin, esGrupal, req.params.id])).rows[0];
+      await db.query(`INSERT INTO integrante (reserva_id, usuario_rut, nombre, rut, es_responsable) VALUES ($1,$2,$3,$4,TRUE)`, [r.id, req.user.rut, req.user.nombre, req.user.rut]);
+      for (const g of grupo) {
+        if (g.rut === req.user.rut) continue;
+        await db.query(`INSERT INTO integrante (reserva_id, nombre, rut, es_responsable) VALUES ($1,$2,$3,FALSE) ON CONFLICT (reserva_id, rut) DO NOTHING`, [r.id, g.nombre, g.rut]);
+      }
+      ids.push(r.id);
+    }
   } catch (e) {
     if (e.code === '42703' || e.code === '23502') return res.status(409).json({ error: 'Falta correr la migración 17 (reserva por categoría).' });
     throw e;
   }
-  await db.query(`INSERT INTO integrante (reserva_id, usuario_rut, nombre, rut, es_responsable) VALUES ($1,$2,$3,$4,TRUE)`, [r.id, req.user.rut, req.user.nombre, req.user.rut]);
-  for (const g of grupo) {
-    if (g.rut === req.user.rut) continue;
-    await db.query(`INSERT INTO integrante (reserva_id, nombre, rut, es_responsable) VALUES ($1,$2,$3,FALSE) ON CONFLICT (reserva_id, rut) DO NOTHING`, [r.id, g.nombre, g.rut]);
-  }
-  res.status(201).json({ id: r.id, mensaje: `Reserva de la categoría "${cat ? cat.nombre : ''}" confirmada. El pañol asignará la unidad al entregar.` });
+  res.status(201).json({ id: ids[0], ids, cantidad: ids.length,
+    mensaje: `Pedido confirmado: ${ids.length} unidad(es) de "${cat ? cat.nombre : ''}". El pañol asignará las unidades al entregar.` });
 }));
 
 // ----------------------- Solicitudes especiales -----------------------
