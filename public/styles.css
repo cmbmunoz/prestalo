@@ -284,12 +284,15 @@ body{ background:var(--canvas); }
 .side-brand small{ display:block; font-size:10.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:#bce3d5; margin-top:2px; }
 /* Navegación */
 .side .nav{ width:100%; padding:8px 10px 14px; flex:0 0 auto; position:static; max-height:none; overflow:visible; }
-.side .nav-group{ color:rgba(188,227,213,.7); font-size:10.5px; font-weight:700; letter-spacing:.07em; padding:16px 14px 7px; }
-.side .nav button{ color:#e3f4ed; border-radius:12px; margin:2px 6px; padding:12px 14px; font-weight:600; font-size:14.5px; width:auto; gap:14px; }
-.side .nav button .ic{ color:#bce3d5; }
-.side .nav button:hover{ background:rgba(255,255,255,.08); color:#fff; }
+.side .nav-group{ color:#A9DBCA; font-size:10.5px; font-weight:800; letter-spacing:.09em; padding:16px 14px 7px; }
+/* Cada opción no seleccionada tiene su propia superficie (chip) para que se lea con claridad; el activo resalta en teal vívido. */
+.side .nav button{ color:#F2FBF7; border-radius:12px; margin:3px 6px; padding:12px 14px; font-weight:600; font-size:14.5px; width:auto; gap:14px;
+  background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.08); transition:background .15s var(--ease,ease), border-color .15s var(--ease,ease), color .15s var(--ease,ease); }
+.side .nav button .ic{ color:#D3EFE3; transition:color .15s var(--ease,ease); }
+.side .nav button:hover{ background:rgba(255,255,255,.14); border-color:rgba(255,255,255,.22); color:#fff; }
 .side .nav button:hover .ic{ color:#fff; }
-.side .nav button.active{ background:#176553; color:#fff; font-weight:700; box-shadow:0 6px 16px -8px rgba(0,0,0,.5); }
+.side .nav button.active{ background:#12A37E; color:#fff; font-weight:700; border-color:rgba(140,244,233,.55);
+  box-shadow:0 8px 20px -9px rgba(0,163,126,.75), inset 0 0 0 1px rgba(255,255,255,.06); }
 .side .nav button.active .ic{ color:#fff; }
 .side .nav button.active::before{ display:none; }
 .side .nav button .nav-badge{ margin-left:auto; }
@@ -330,7 +333,7 @@ body{ background:var(--canvas); }
   .shell{ flex-direction:column; }
   .side{ width:100%; height:auto; position:static; }
   .side-brand{ padding:14px 16px; }
-  .side .nav{ display:flex; overflow-x:auto; padding:0 8px 8px; gap:6px; }
+  .side .nav{ display:flex; overflow-x:auto; padding:0 8px 10px; gap:8px; background:transparent; border-bottom:0; }
   .side .nav-group{ display:none; }
   .side .nav button{ white-space:nowrap; width:auto!important; margin:0; border-radius:10px; padding:10px 15px; }
   /* PWA/móvil: mostrar el NOMBRE de la opción, no el ícono */
