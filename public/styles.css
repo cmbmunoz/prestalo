@@ -331,22 +331,35 @@ body{ background:var(--canvas); }
 .seg-chip.active{ background:var(--side-2); border-color:var(--side-2); color:#fff; }
 @media(max-width:820px){
   .shell{ flex-direction:column; }
-  .side{ width:100%; height:auto; position:relative; }
-  .side-brand{ padding:14px 16px; }
-  .side .nav{ display:flex; overflow-x:auto; padding:0 8px 10px; gap:8px; background:transparent; border-bottom:0; }
+  /* La cabecera despeja la barra de estado/notch (iPhone) con safe-area insets */
+  .side{ width:100%; height:auto; position:relative;
+         padding-top: env(safe-area-inset-top, 0px); }
+  .side-brand{ padding:12px 16px 8px;
+               padding-left: max(16px, env(safe-area-inset-left, 0px));
+               padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .side .nav{ display:flex; flex-wrap:wrap; padding:0 10px 8px; gap:8px; background:transparent; border-bottom:0;
+              padding-left: max(10px, env(safe-area-inset-left, 0px));
+              padding-right: max(10px, env(safe-area-inset-right, 0px)); }
   .side .nav-group{ display:none; }
   .side .nav button{ white-space:nowrap; width:auto!important; margin:0; border-radius:10px; padding:10px 15px; }
   /* PWA/móvil: mostrar el NOMBRE de la opción, no el ícono */
   .side .nav button .ic{ display:none; }
   .side .nav button .lb{ display:inline; font-weight:600; }
-  /* PWA/móvil: botón Cerrar sesión compacto, fijo arriba a la derecha de la cabecera */
-  .side-foot{ display:block; margin:0; padding:0; border:0; }
+  /* PWA/móvil: Cerrar sesión como botón visible AL FINAL de la cabecera (no flotante) */
+  .side-foot{ display:block; margin:0; border:0; border-top:1px solid rgba(255,255,255,.12);
+              padding:10px 12px;
+              padding-left: max(12px, env(safe-area-inset-left, 0px));
+              padding-right: max(12px, env(safe-area-inset-right, 0px)); }
   .side-foot .side-terminal{ display:none; }
-  .side-out{ display:inline-flex; position:absolute; top:12px; right:14px; z-index:3; width:auto; margin:0; gap:0;
-             padding:9px; border-radius:11px; background:rgba(255,120,120,.16); border:1px solid rgba(255,150,150,.34); color:#ffd9d6; }
-  .side-out .ic{ color:#ffd9d6; font-size:20px; display:inline; }
-  .side-out > span:not(.ic){ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
-  .content-top,.content .main{ padding-left:16px; padding-right:16px; }
+  .side-out{ display:flex; justify-content:center; align-items:center; width:100%; margin:0; gap:10px;
+             padding:13px 14px; border-radius:12px; font-size:15px; font-weight:700;
+             background:rgba(255,120,120,.16); border:1px solid rgba(255,150,150,.36); color:#ffdad7; }
+  .side-out .ic{ color:#ffdad7; font-size:20px; display:inline; }
+  .side-out > span:not(.ic){ position:static; width:auto; height:auto; clip:auto; overflow:visible; }
+  .content-top,.content .main{ padding-left: max(16px, env(safe-area-inset-left, 0px));
+                               padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  /* Respeta el indicador inferior (home bar) */
+  .content{ padding-bottom: env(safe-area-inset-bottom, 0px); }
 }
 /* Fix: las barras horizontales usan <span>; forzar bloque para que rellenen */
 .bar-track{ display:block; }
