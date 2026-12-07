@@ -337,7 +337,7 @@ body{ background:var(--canvas); }
   .side-brand{ padding:12px 16px 8px;
                padding-left: max(16px, env(safe-area-inset-left, 0px));
                padding-right: max(16px, env(safe-area-inset-right, 0px)); }
-  .side .nav{ display:flex; flex-wrap:wrap; padding:0 10px 8px; gap:8px; background:transparent; border-bottom:0;
+  .side .nav{ display:flex; flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; padding:0 10px 9px; gap:8px; background:transparent; border-bottom:0;
               padding-left: max(10px, env(safe-area-inset-left, 0px));
               padding-right: max(10px, env(safe-area-inset-right, 0px)); }
   .side .nav-group{ display:none; }
