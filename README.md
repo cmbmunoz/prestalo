@@ -35,6 +35,14 @@ Variables de entorno opcionales: `PGHOST`, `PGUSER`, `PGDATABASE`, `PGPORT`, `PO
 | 22.222.222-2 | Docente |
 | 33.333.333-3 | Pañolero |
 | 44.444.444-4 | Administrador |
+| 21.000.000-1 | Coordinador de Carrera (requiere `supabase/20_seed_rol_carrera.sql`) |
+| 21.000.000-2 | Jefe de Carrera (requiere `supabase/20_seed_rol_carrera.sql`) |
+
+### Perfiles de Coordinación y Jefatura de Carrera (CC/JC)
+- Roles `coordinador_carrera` y `jefe_carrera`. El admin los crea en **Usuarios** y les asigna una o más carreras (botón **Carreras**; pueden ser de distintas sedes).
+- **Panel de carrera** (solo consulta): reservas, incumplimientos (atrasos, no retiro, daños, sanciones) y utilización del equipamiento de sus carreras, con exportación CSV.
+- Responden las **solicitudes especiales** de las asignaturas de sus carreras y consultan la **disponibilidad** de esas asignaturas.
+- La migración se aplica sola al arrancar (`migrate.js`); también está en `supabase/19_rol_carrera.sql`.
 
 ## Funcionalidades por perfil
 - **Alumno / Docente:** catálogo filtrado por **elegibilidad** de su asignatura (RF-54), ficha, **reserva** con declaración de uso académico (RF-55), **reserva grupal** con integrantes (RF-52), **recintos** con 72 h + autorización (RF-51/53), mis reservas, consultas WhatsApp.

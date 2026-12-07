@@ -121,6 +121,14 @@ async function auth(req, res, next) {
        WHERE ua.usuario_rut=$1 AND ua.rol_en_asig='docente'`, [req.user.rut])).rows.map(r => r.entidad_id);
     if (!s.includes(req.user.entidad_id)) s.push(req.user.entidad_id);
     req.sedesPermitidas = s;
+  } else if (ROLES_CARRERA.includes(req.user.rol)) {
+    // Coordinación / Jefatura de Carrera: opera sobre las carreras que el admin
+    // le asignó (usuario_carrera) y, por lo tanto, sobre las sedes de esas carreras.
+    const cs = await carrerasDeUsuario(req.user.rut);
+    req.carrerasPermitidas = cs.map(r => r.carrera_id);
+    const s = [...new Set(cs.map(r => r.entidad_id))];
+    if (!s.includes(req.user.entidad_id)) s.push(req.user.entidad_id);
+    req.sedesPermitidas = s;
   } else {
     req.sedesPermitidas = [req.user.entidad_id];
   }
@@ -147,6 +155,20 @@ const requireRole = (...roles) => (req, res, next) =>
 // restringido por sede vía req.sede). El pañolero sigue siendo solo operativo.
 const OPERACION = ['panolero', 'jefe_panol', 'admin']; // agenda, entregar, recibir, pedidos, bloqueos, import
 const PANOL_SEDE = ['jefe_panol', 'admin'];            // crear/editar equipos, estado, mantenciones (de su sede)
+// Perfiles de Coordinación de Carrera (CC) y Jefatura de Carrera (JC): consulta de
+// reservas, disponibilidad, incumplimientos y utilización de SUS carreras, y
+// respuesta a solicitudes especiales de las asignaturas de esas carreras.
+const ROLES_CARRERA = ['coordinador_carrera', 'jefe_carrera'];
+const esRolCarrera = (rol) => ROLES_CARRERA.includes(rol);
+
+// Carreras asignadas a un usuario CC/JC (tolerante a la migración aún no aplicada).
+async function carrerasDeUsuario(rut) {
+  try {
+    return (await db.query(
+      `SELECT uc.carrera_id, c.entidad_id FROM usuario_carrera uc
+       JOIN carrera c ON c.id=uc.carrera_id WHERE uc.usuario_rut=$1`, [rut])).rows;
+  } catch (e) { if (e.code === '42P01') return []; throw e; }
+}
 
 const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
   console.error(e); res.status(500).json({ error: 'Error interno', detalle: e.message });
@@ -1519,13 +1541,63 @@ app.post('/api/admin/equipos/:id/estado', auth, requireRole(...PANOL_SEDE), wrap
 }));
 
 app.get('/api/admin/usuarios', auth, requireRole('admin'), wrap(async (req, res) => {
+  try {
+    // Incluye las carreras asignadas a los perfiles CC/JC.
+    const { rows } = await db.query(
+      `SELECT u.rut, u.nombre, u.email, u.rol, u.estado,
+              COALESCE((SELECT array_agg(c.nombre || ' (' || en.nombre || ')' ORDER BY c.nombre)
+                        FROM usuario_carrera uc JOIN carrera c ON c.id=uc.carrera_id JOIN entidad en ON en.id=c.entidad_id
+                        WHERE uc.usuario_rut=u.rut), '{}') AS carreras
+       FROM usuario u WHERE u.entidad_id=$1 ORDER BY u.rol, u.nombre`, [req.sede]);
+    return res.json(rows);
+  } catch (e) { if (e.code !== '42P01') throw e; } // migración usuario_carrera aún sin aplicar
   const { rows } = await db.query(
     `SELECT rut, nombre, email, rol, estado FROM usuario WHERE entidad_id=$1 ORDER BY rol, nombre`, [req.sede]);
   res.json(rows);
 }));
 
+// --- Carreras asignadas a un perfil de Coordinación / Jefatura de Carrera ---
+// Una coordinación puede abarcar varias carreras, incluso de distintas sedes.
+app.get('/api/admin/usuarios/:rut/carreras', auth, requireRole('admin'), wrap(async (req, res) => {
+  const u = (await db.query(`SELECT rut, rol FROM usuario WHERE rut=$1 AND entidad_id=$2`, [req.params.rut, req.sede])).rows[0];
+  if (!u) return res.status(404).json({ error: 'Usuario no encontrado' });
+  const carreras = (await db.query(
+    `SELECT c.id, c.nombre, c.entidad_id AS sede_id, en.nombre AS sede
+     FROM carrera c JOIN entidad en ON en.id=c.entidad_id
+     WHERE en.activo=TRUE ORDER BY en.nombre, c.nombre`)).rows;
+  const asignadas = (await carrerasDeUsuario(u.rut)).map(r => r.carrera_id);
+  res.json({ rut: u.rut, rol: u.rol, asignadas, carreras });
+}));
+
+app.put('/api/admin/usuarios/:rut/carreras', auth, requireRole('admin'), wrap(async (req, res) => {
+  const ids = Array.isArray((req.body || {}).carreras)
+    ? [...new Set(req.body.carreras.map(Number).filter(n => Number.isInteger(n) && n > 0))] : null;
+  if (!ids) return res.status(400).json({ error: 'Debe enviar la lista de carreras' });
+  const u = (await db.query(`SELECT rut, rol FROM usuario WHERE rut=$1 AND entidad_id=$2`, [req.params.rut, req.sede])).rows[0];
+  if (!u) return res.status(404).json({ error: 'Usuario no encontrado' });
+  if (!esRolCarrera(u.rol))
+    return res.status(400).json({ error: 'Solo los perfiles Coordinador de Carrera o Jefe de Carrera tienen carreras asignadas' });
+  if (ids.length) {
+    const n = (await db.query(`SELECT count(*)::int n FROM carrera WHERE id = ANY($1)`, [ids])).rows[0].n;
+    if (n !== ids.length) return res.status(400).json({ error: 'Una o más carreras no existen' });
+  }
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`DELETE FROM usuario_carrera WHERE usuario_rut=$1`, [u.rut]);
+    for (const cid of ids)
+      await client.query(`INSERT INTO usuario_carrera (usuario_rut, carrera_id) VALUES ($1,$2)`, [u.rut, cid]);
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (e.code === '42P01') return res.status(409).json({ error: 'Falta aplicar la migración de perfiles de carrera (tabla usuario_carrera).' });
+    throw e;
+  } finally { client.release(); }
+  res.json({ ok: true, asignadas: ids });
+}));
+
 // --- Gestión de usuarios (alta/edición/estado/clave) ---
-const ROLES_OK = ['alumno', 'docente', 'panolero', 'jefe_panol', 'admin'];
+const ROLES_OK = ['alumno', 'docente', 'panolero', 'jefe_panol', 'coordinador_carrera', 'jefe_carrera', 'admin'];
 const ESTADOS_OK = ['activo', 'inactivo', 'suspendido'];
 
 app.post('/api/admin/usuarios', auth, requireRole('admin'), wrap(async (req, res) => {
@@ -1605,6 +1677,147 @@ app.post('/api/admin/sanciones', auth, requireRole('admin'), wrap(async (req, re
      VALUES ($1,$2,$3,$4,$5,$6,TRUE) RETURNING id`,
     [usuario_rut, asignatura_id || null, motivo, tramo, fin, !!solidaria])).rows[0];
   res.status(201).json({ id: r.id });
+}));
+
+// ----------------------- Panel de Carrera (CC / JC) -----------------------
+// Vista de solo consulta para Coordinación y Jefatura de Carrera: reservas,
+// incumplimientos (atrasos, no-show, daños, sanciones) y utilización del
+// equipamiento, acotada a las carreras asignadas al perfil. El admin también
+// puede consultarla (todas las carreras de sus sedes).
+//
+// Pertenencia a la carrera: una reserva/préstamo pertenece a la carrera si su
+// asignatura (directa o vía tarea) es de la carrera; si no tiene asignatura,
+// se atribuye por la inscripción del solicitante en alguna asignatura de ella.
+const enCarrera = (asigExpr, rutExpr) => `(
+  ${asigExpr} = ANY($1)
+  OR (${asigExpr} IS NULL AND EXISTS (SELECT 1 FROM usuario_asignatura ua
+        WHERE ua.usuario_rut=${rutExpr} AND ua.asignatura_id = ANY($1))))`;
+
+app.get('/api/carrera/panel', auth, requireRole(...ROLES_CARRERA, 'admin'), wrap(async (req, res) => {
+  // 1) Carreras visibles para el perfil
+  let carreras;
+  try {
+    carreras = req.user.rol === 'admin'
+      ? (await db.query(
+          `SELECT c.id, c.nombre, c.entidad_id AS sede_id, en.nombre AS sede FROM carrera c
+           JOIN entidad en ON en.id=c.entidad_id WHERE c.entidad_id = ANY($1) ORDER BY en.nombre, c.nombre`,
+          [await sedesScope(req)])).rows
+      : (await db.query(
+          `SELECT c.id, c.nombre, c.entidad_id AS sede_id, en.nombre AS sede FROM usuario_carrera uc
+           JOIN carrera c ON c.id=uc.carrera_id JOIN entidad en ON en.id=c.entidad_id
+           WHERE uc.usuario_rut=$1 ORDER BY en.nombre, c.nombre`, [req.user.rut])).rows;
+  } catch (e) {
+    if (e.code === '42P01') return res.status(409).json({ error: 'Falta aplicar la migración de perfiles de carrera (tabla usuario_carrera).' });
+    throw e;
+  }
+  const vacio = { carreras, carrera_id: null, desde: null, hasta: null, kpis: {}, reservas: [],
+    incumplimientos: { atrasos: [], no_show: [], danos: [], sanciones: [] },
+    utilizacion: { por_categoria: [], por_asignatura: [], top_equipos: [] } };
+  if (!carreras.length) return res.json({ ...vacio, aviso: 'No tienes carreras asignadas. Solicita al administrador que te las asigne.' });
+
+  const pedida = req.query.carrera_id ? Number(req.query.carrera_id) : null;
+  if (pedida && !carreras.some(c => c.id === pedida))
+    return res.status(403).json({ error: 'No tienes acceso a esa carrera' });
+  const ids = pedida ? [pedida] : carreras.map(c => c.id);
+
+  // 2) Periodo (por defecto, últimos 30 días + próximas 2 semanas, para ver reservas futuras)
+  const hasta = req.query.hasta ? new Date(req.query.hasta + 'T23:59:59') : new Date(Date.now() + 14 * 864e5);
+  const desde = req.query.desde ? new Date(req.query.desde + 'T00:00:00') : new Date(Date.now() - 30 * 864e5);
+  if (isNaN(desde) || isNaN(hasta) || desde > hasta) return res.status(400).json({ error: 'Rango de fechas inválido' });
+
+  const asigs = (await db.query(`SELECT id FROM asignatura WHERE carrera_id = ANY($1)`, [ids])).rows.map(r => r.id);
+  const out = { ...vacio, carrera_id: pedida, desde, hasta };
+  if (!asigs.length) return res.json({ ...out, aviso: 'La carrera no tiene asignaturas registradas.' });
+
+  const P = [asigs, desde, hasta];
+  const RES_FROM = `FROM reserva r LEFT JOIN tarea t ON t.id=r.tarea_id
+    LEFT JOIN asignatura ax ON ax.id = COALESCE(r.asignatura_id, t.asignatura_id)
+    JOIN usuario u ON u.rut=r.usuario_rut
+    LEFT JOIN equipo e ON e.id=r.equipo_id
+    LEFT JOIN categoria cat ON cat.id = COALESCE(r.categoria_id, e.categoria_id)
+    WHERE ${enCarrera('COALESCE(r.asignatura_id, t.asignatura_id)', 'r.usuario_rut')}`;
+  const PRE_FROM = `FROM prestamo p JOIN equipo e ON e.id=p.equipo_id
+    LEFT JOIN categoria cat ON cat.id=e.categoria_id
+    JOIN usuario u ON u.rut=p.usuario_rut
+    LEFT JOIN reserva r ON r.id=p.reserva_id LEFT JOIN tarea t ON t.id=r.tarea_id
+    LEFT JOIN asignatura ax ON ax.id = COALESCE(r.asignatura_id, t.asignatura_id)
+    WHERE ${enCarrera('COALESCE(r.asignatura_id, t.asignatura_id)', 'p.usuario_rut')}`;
+  const SAN_SCOPE = enCarrera('s.asignatura_id', 's.usuario_rut');
+  const n = async (sql, params = P) => (await db.query(sql, params)).rows[0].n;
+
+  // 3) Indicadores
+  let solicitudes = 0;
+  try {
+    solicitudes = await n(`SELECT count(*)::int n FROM solicitud_especial s WHERE s.estado='pendiente' AND s.asignatura_id = ANY($1)`, [asigs]);
+  } catch (e) { if (e.code !== '42P01') throw e; }
+  out.kpis = {
+    reservas_periodo: await n(`SELECT count(*)::int n ${RES_FROM} AND r.fecha_inicio BETWEEN $2 AND $3`),
+    reservas_activas: await n(`SELECT count(*)::int n ${RES_FROM} AND r.estado IN ('pendiente','confirmada','en_uso')`, [asigs]),
+    prestamos_abiertos: await n(`SELECT count(*)::int n ${PRE_FROM} AND p.estado IN ('abierto','atrasado')`, [asigs]),
+    atrasados: await n(`SELECT count(*)::int n ${PRE_FROM} AND p.estado IN ('abierto','atrasado') AND (p.estado='atrasado' OR r.fecha_fin < now())`, [asigs]),
+    no_show: await n(`SELECT count(*)::int n ${RES_FROM} AND r.estado='expirada' AND r.fecha_inicio BETWEEN $2 AND $3`),
+    sanciones_vigentes: await n(`SELECT count(*)::int n FROM sancion s WHERE ${SAN_SCOPE} AND s.vigente=TRUE AND s.fecha_fin >= CURRENT_DATE`, [asigs]),
+    solicitudes_pendientes: solicitudes,
+    alumnos: await n(`SELECT count(DISTINCT usuario_rut)::int n FROM usuario_asignatura WHERE asignatura_id = ANY($1) AND rol_en_asig='alumno'`, [asigs]),
+  };
+
+  // 4) Reservas del periodo
+  out.reservas = (await db.query(
+    `SELECT r.id, u.nombre AS usuario, u.rut, ax.nombre AS asignatura, ax.seccion,
+            COALESCE(e.nombre, cat.nombre, '—') AS item, r.fecha_inicio, r.fecha_fin, r.estado
+     ${RES_FROM} AND r.fecha_inicio BETWEEN $2 AND $3
+     ORDER BY r.fecha_inicio DESC LIMIT 500`, P)).rows;
+
+  // 5) Incumplimientos
+  out.incumplimientos.atrasos = (await db.query(
+    `SELECT p.id, u.nombre AS usuario, u.rut, e.nombre AS equipo, ax.nombre AS asignatura,
+            r.fecha_fin AS comprometida, p.fecha_retorno,
+            CASE WHEN p.estado IN ('abierto','atrasado') THEN 'pendiente' ELSE 'devuelto' END AS situacion,
+            round(extract(epoch FROM (COALESCE(p.fecha_retorno, now()) - r.fecha_fin)) / 60)::int AS minutos_atraso
+     ${PRE_FROM} AND r.fecha_fin IS NOT NULL
+       AND ( (p.estado IN ('abierto','atrasado') AND r.fecha_fin < now())
+          OR (p.fecha_retorno > r.fecha_fin AND r.fecha_fin BETWEEN $2 AND $3) )
+     ORDER BY minutos_atraso DESC LIMIT 300`, P)).rows;
+  out.incumplimientos.no_show = (await db.query(
+    `SELECT r.id, u.nombre AS usuario, u.rut, COALESCE(e.nombre, cat.nombre, '—') AS item, ax.nombre AS asignatura,
+            r.fecha_inicio, r.motivo_cancelacion
+     ${RES_FROM} AND r.estado='expirada' AND r.fecha_inicio BETWEEN $2 AND $3
+     ORDER BY r.fecha_inicio DESC LIMIT 300`, P)).rows;
+  out.incumplimientos.danos = (await db.query(
+    `SELECT p.id, u.nombre AS usuario, u.rut, e.nombre AS equipo, ax.nombre AS asignatura,
+            p.condicion_retorno, p.requiere_reposicion, p.fecha_retorno, p.observacion
+     ${PRE_FROM} AND (p.requiere_reposicion = TRUE OR p.estado='con_incidencia'
+                      OR p.condicion_retorno IN ('con_danio','inoperativo'))
+       AND COALESCE(p.fecha_retorno, p.fecha_salida) BETWEEN $2 AND $3
+     ORDER BY COALESCE(p.fecha_retorno, p.fecha_salida) DESC LIMIT 300`, P)).rows;
+  out.incumplimientos.sanciones = (await db.query(
+    `SELECT s.id, u.nombre AS usuario, u.rut, s.motivo, s.tramo, s.fecha_inicio, s.fecha_fin, s.solidaria,
+            (s.vigente AND s.fecha_fin >= CURRENT_DATE) AS vigente
+     FROM sancion s JOIN usuario u ON u.rut=s.usuario_rut
+     WHERE ${SAN_SCOPE}
+       AND ((s.vigente AND s.fecha_fin >= CURRENT_DATE) OR s.fecha_inicio BETWEEN $2::date AND $3::date)
+     ORDER BY vigente DESC, s.fecha_fin DESC LIMIT 300`, P)).rows;
+
+  // 6) Utilización del equipamiento (préstamos iniciados en el periodo)
+  out.utilizacion.por_categoria = (await db.query(
+    `SELECT COALESCE(cat.nombre, 'Sin categoría') AS categoria, count(*)::int AS prestamos,
+            count(DISTINCT p.equipo_id)::int AS equipos_distintos,
+            round(sum(extract(epoch FROM (COALESCE(p.fecha_retorno, now()) - p.fecha_salida))) / 3600)::int AS horas
+     ${PRE_FROM} AND p.fecha_salida BETWEEN $2 AND $3
+     GROUP BY 1 ORDER BY prestamos DESC`, P)).rows;
+  out.utilizacion.por_asignatura = (await db.query(
+    `SELECT COALESCE(ax.nombre, 'Sin asignatura') AS asignatura, ax.seccion,
+            count(*)::int AS reservas,
+            count(*) FILTER (WHERE r.estado IN ('en_uso','completada'))::int AS concretadas,
+            count(*) FILTER (WHERE r.estado='expirada')::int AS no_show
+     ${RES_FROM} AND r.fecha_inicio BETWEEN $2 AND $3
+     GROUP BY ax.nombre, ax.seccion ORDER BY reservas DESC`, P)).rows;
+  out.utilizacion.top_equipos = (await db.query(
+    `SELECT e.nombre AS equipo, e.codigo_qr, COALESCE(cat.nombre, '—') AS categoria, count(*)::int AS usos
+     ${PRE_FROM} AND p.fecha_salida BETWEEN $2 AND $3
+     GROUP BY e.id, e.nombre, e.codigo_qr, cat.nombre ORDER BY usos DESC, e.nombre LIMIT 10`, P)).rows;
+
+  res.json(out);
 }));
 
 // ----------------------- RF-56: expiración por no-show -----------------------
@@ -2420,7 +2633,30 @@ app.get('/api/solicitudes/mias', auth, wrap(async (req, res) => {
   res.json(rows);
 }));
 
-app.get('/api/solicitudes/pendientes', auth, requireRole('docente', 'jefe_panol', 'admin'), wrap(async (req, res) => {
+// CC/JC responden las solicitudes especiales de las asignaturas de sus carreras.
+const SQL_ASIG_DE_MIS_CARRERAS = `SELECT a2.id FROM asignatura a2
+  JOIN usuario_carrera uc ON uc.carrera_id=a2.carrera_id WHERE uc.usuario_rut=$1`;
+
+app.get('/api/solicitudes/pendientes', auth, requireRole('docente', 'jefe_panol', ...ROLES_CARRERA, 'admin'), wrap(async (req, res) => {
+  if (esRolCarrera(req.user.rol)) {
+    // Cola acotada a las asignaturas de las carreras asignadas (sin fallback legado).
+    try {
+      const { rows } = await db.query(
+        `SELECT s.id, s.descripcion, s.estado, s.created_at, s.fecha_inicio, s.fecha_fin, s.duracion, u.nombre AS alumno, u.rut,
+                a.nombre AS asignatura, en.nombre AS sede,
+                COALESCE((SELECT array_agg(e.nombre ORDER BY e.nombre) FROM solicitud_equipo se JOIN equipo e ON e.id=se.equipo_id WHERE se.solicitud_id=s.id), '{}') AS equipos,
+                COALESCE((SELECT array_agg(c.nombre ORDER BY c.nombre) FROM solicitud_categoria sc JOIN categoria c ON c.id=sc.categoria_id WHERE sc.solicitud_id=s.id), '{}') AS categorias
+         FROM solicitud_especial s JOIN usuario u ON u.rut=s.usuario_rut
+         JOIN asignatura a ON a.id=s.asignatura_id
+         LEFT JOIN entidad en ON en.id=s.entidad_id
+         WHERE s.estado='pendiente' AND s.asignatura_id IN (${SQL_ASIG_DE_MIS_CARRERAS})
+         ORDER BY s.created_at`, [req.user.rut]);
+      return res.json(rows);
+    } catch (e) {
+      if (['42P01', '42703'].includes(e.code)) return res.json([]); // migraciones pendientes
+      throw e;
+    }
+  }
   // Queue acotado por sede: admin ve todas sus sedes; el resto solo las sedes en que opera.
   // Autorización: admin, el docente relacionado a la asignatura, o el rol que la sede define
   // en rol_autoriza_especial (docente | jefe_panol | admin).
@@ -2458,9 +2694,20 @@ app.get('/api/solicitudes/pendientes', auth, requireRole('docente', 'jefe_panol'
   res.json(rows);
 }));
 
-app.post('/api/solicitudes/:id/responder', auth, requireRole('docente', 'jefe_panol', 'admin'), wrap(async (req, res) => {
+app.post('/api/solicitudes/:id/responder', auth, requireRole('docente', 'jefe_panol', ...ROLES_CARRERA, 'admin'), wrap(async (req, res) => {
   const { estado, respuesta } = req.body || {};
   if (!['aprobada', 'rechazada'].includes(estado)) return res.status(400).json({ error: 'Estado no válido' });
+
+  // CC/JC: solo solicitudes de asignaturas de sus carreras.
+  if (esRolCarrera(req.user.rol)) {
+    let ok = false;
+    try {
+      ok = !!(await db.query(
+        `SELECT 1 FROM solicitud_especial s WHERE s.id=$2 AND s.asignatura_id IN (${SQL_ASIG_DE_MIS_CARRERAS})`,
+        [req.user.rut, req.params.id])).rows[0];
+    } catch (e) { if (e.code !== '42P01') throw e; }
+    if (!ok) return res.status(403).json({ error: 'La solicitud no pertenece a una asignatura de tus carreras' });
+  }
 
   const cur = (await db.query(
     `SELECT estado, usuario_rut, fecha_inicio, fecha_fin FROM solicitud_especial WHERE id=$1`, [req.params.id])).rows[0];
@@ -2567,6 +2814,12 @@ app.get('/api/disponibilidad', auth, wrap(async (req, res) => {
       `SELECT a.id, a.nombre, a.seccion FROM usuario_asignatura ua
          JOIN asignatura a ON a.id=ua.asignatura_id JOIN carrera c ON c.id=a.carrera_id
        WHERE ua.usuario_rut=$1 AND c.entidad_id=$2 ORDER BY a.nombre, a.seccion`, [req.user.rut, req.sede])).rows;
+  } else if (esRolCarrera(rol)) {
+    // CC/JC: solo las asignaturas de sus carreras en la sede activa.
+    asigs = (await db.query(
+      `SELECT a.id, a.nombre, a.seccion FROM asignatura a JOIN carrera c ON c.id=a.carrera_id
+       WHERE c.entidad_id=$1 AND c.id = ANY($2) ORDER BY a.nombre, a.seccion`,
+      [req.sede, req.carrerasPermitidas || []])).rows;
   } else {
     asigs = (await db.query(
       `SELECT a.id, a.nombre, a.seccion FROM asignatura a JOIN carrera c ON c.id=a.carrera_id

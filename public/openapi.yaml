@@ -221,3 +221,44 @@ paths:
       responses:
         '200': { description: Agregado global y por sede }
         '403': { description: Requiere rol administrador }
+  /api/carrera/panel:
+    get:
+      tags: [Carrera]
+      summary: Panel de Coordinación / Jefatura de Carrera (solo consulta)
+      description: >
+        Reservas, incumplimientos (atrasos, no retiro, daños, sanciones) y utilización
+        del equipamiento de las carreras asignadas al perfil (coordinador_carrera,
+        jefe_carrera). El administrador ve todas las carreras de sus sedes.
+        Periodo por defecto - últimos 30 días y próximas 2 semanas.
+      parameters:
+        - { name: carrera_id, in: query, schema: { type: integer }, description: Una carrera asignada (omitir = todas) }
+        - { name: desde, in: query, schema: { type: string, format: date } }
+        - { name: hasta, in: query, schema: { type: string, format: date } }
+      responses:
+        '200': { description: carreras, kpis, reservas, incumplimientos y utilizacion }
+        '400': { description: Rango de fechas inválido }
+        '403': { description: Perfil sin acceso o carrera no asignada }
+  /api/admin/usuarios/{rut}/carreras:
+    parameters:
+      - { name: rut, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Administración]
+      summary: Carreras asignadas a un perfil CC/JC y catálogo de carreras disponibles
+      responses:
+        '200': { description: "{ rut, rol, asignadas: [id], carreras: [{id, nombre, sede_id, sede}] }" }
+        '404': { description: Usuario no encontrado en la sede }
+    put:
+      tags: [Administración]
+      summary: Reemplaza las carreras asignadas a un Coordinador o Jefe de Carrera
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [carreras]
+              properties: { carreras: { type: array, items: { type: integer } } }
+      responses:
+        '200': { description: Carreras asignadas }
+        '400': { description: Carrera inexistente o el usuario no es CC/JC }
+        '404': { description: Usuario no encontrado en la sede }

@@ -37,6 +37,17 @@ const STEPS = [
   `CREATE SEQUENCE IF NOT EXISTS pedido_seq`,
   `ALTER TABLE reserva ADD COLUMN IF NOT EXISTS pedido_id INTEGER`,
   `CREATE INDEX IF NOT EXISTS ix_reserva_pedido ON reserva(pedido_id)`,
+  // Perfiles de Coordinación de Carrera (CC) y Jefatura de Carrera (JC) con sus
+  // carreras asignadas (una coordinación puede abarcar varias carreras/sedes).
+  // ADD VALUE va en sentencia propia (no puede usarse en la misma transacción).
+  `ALTER TYPE rol_usuario ADD VALUE IF NOT EXISTS 'coordinador_carrera'`,
+  `ALTER TYPE rol_usuario ADD VALUE IF NOT EXISTS 'jefe_carrera'`,
+  `CREATE TABLE IF NOT EXISTS usuario_carrera (
+     usuario_rut VARCHAR(12) NOT NULL REFERENCES usuario(rut) ON DELETE CASCADE,
+     carrera_id  INTEGER     NOT NULL REFERENCES carrera(id)  ON DELETE CASCADE,
+     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+     PRIMARY KEY (usuario_rut, carrera_id))`,
+  `CREATE INDEX IF NOT EXISTS ix_usuario_carrera_carrera ON usuario_carrera(carrera_id)`,
 ];
 
 async function migrate() {

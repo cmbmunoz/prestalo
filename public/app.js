@@ -158,6 +158,14 @@ $('#linkRecuperar').onclick = (e) => {
 $('#btnLogout').onclick = () => { TOKEN = null; localStorage.removeItem('prestalo_token'); location.reload(); };
 
 // ---------- Menú por perfil ----------
+// Etiquetas de perfil (una sola fuente para barra superior, perfil y gestión de usuarios)
+const ROL_LBL = {alumno:'Alumno',docente:'Docente',panolero:'Pañolero',jefe_panol:'Jefe de Pañol',
+  coordinador_carrera:'Coordinador de Carrera',jefe_carrera:'Jefe de Carrera',admin:'Administrador'};
+const ROLES_CARRERA = ['coordinador_carrera','jefe_carrera'];
+// Coordinación / Jefatura de Carrera: consulta de su(s) carrera(s) + solicitudes especiales
+const MENU_CARRERA = [['carrera','📊','Panel de carrera'],['solicitudes','🙋','Solicitudes especiales'],['disponibilidad','🗓️','Disponibilidad'],
+             [null,null,'Sistema'],
+             ['anuncios','📢','Anuncios'],['manuales','❓','Ayuda'],['perfil','👤','Mi perfil']];
 const MENUS = {
   alumno:   [['catalogo','📚','Catálogo'],['kits','🎒','Kits'],['asignaturas','🎓','Mis asignaturas'],['reservas','📅','Mis reservas'],['disponibilidad','🗓️','Disponibilidad'],['solicitudes','🙋','Solicitudes especiales'],['anuncios','📢','Anuncios'],['manuales','❓','Ayuda'],['perfil','👤','Mi perfil']],
   // Nota: "Compañeros" del alumno ahora vive dentro de cada asignatura (ver Mis asignaturas).
@@ -179,6 +187,8 @@ const MENUS = {
              ['equipos','🧰','Equipos'],['mantenciones','🔧','Mantenciones'],['importar','📦','Importar inventario'],
              [null,null,'Sistema'],
              ['anuncios','📢','Anuncios'],['manuales','❓','Ayuda'],['perfil','👤','Mi perfil']],
+  coordinador_carrera: MENU_CARRERA,
+  jefe_carrera: MENU_CARRERA,
   admin:    [['inventario','📦','Inventario'],
              [null,null,'Entregas'],
              ['entregas_plan','🚚','Planificación y ejecución'],['entregas_hist','🧾','Historial de entregas'],
@@ -201,6 +211,7 @@ const NAV_ICONS = {
   importar: 'upload_file', bloqueos: 'block', mantenciones: 'build', kpis: 'dashboard',
   reportes: 'bar_chart', autoriz: 'verified', sanciones: 'gavel', usuarios: 'group',
   academico: 'school', catalogos: 'folder_open', sedes: 'apartment', respaldos: 'backup',
+  carrera: 'monitoring',
 };
 function buildNav() {
   const nav = $('#nav'); nav.innerHTML = '';
@@ -247,7 +258,7 @@ async function boot() {
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
   $('#whoName').textContent = ME.user.nombre;
-  const rolLabel = ({alumno:'Alumno',docente:'Docente',panolero:'Pañolero',jefe_panol:'Jefe de Pañol',admin:'Administrador'})[ME.user.rol] || '';
+  const rolLabel = ROL_LBL[ME.user.rol] || '';
   $('#whoRole').textContent = ('Pañol 2.0 · ' + rolLabel).toUpperCase();
   await buildSedeSelector();
   buildNav();
@@ -355,6 +366,7 @@ async function render(key) {
     if (key === 'sedes')      return viewSedes();
     if (key === 'respaldos')  return viewRespaldos();
     if (key === 'manuales')   return viewManuales();
+    if (key === 'carrera')    return viewCarrera();
   } catch (e) { h(`<h2 class="page">Error</h2><div class="aviso bad">${e.message}</div>`); }
 }
 
@@ -3167,7 +3179,6 @@ async function viewSanciones() {
 }
 
 // ----- Admin: Usuarios (gestión) -----
-const ROL_LBL = {alumno:'Alumno',docente:'Docente',panolero:'Pañolero',jefe_panol:'Jefe de Pañol',admin:'Administrador'};
 const EST_OPTS = ['activo','inactivo','suspendido'];
 
 async function viewUsuarios() {
@@ -3182,15 +3193,21 @@ async function viewUsuarios() {
     u.map(x => `<tr>
       <td><b>${escD(x.nombre)}</b><br><small class="muted">${escD(x.rut)}</small></td>
       <td>${escD(x.email||'—')}</td>
-      <td><select class="rolSel" data-rut="${escD(x.rut)}">${Object.keys(ROL_LBL).map(r=>`<option value="${r}" ${x.rol===r?'selected':''}>${ROL_LBL[r]}</option>`).join('')}</select></td>
+      <td><select class="rolSel" data-rut="${escD(x.rut)}">${Object.keys(ROL_LBL).map(r=>`<option value="${r}" ${x.rol===r?'selected':''}>${ROL_LBL[r]}</option>`).join('')}</select>
+          ${ROLES_CARRERA.includes(x.rol) ? `<br><small class="muted">${(x.carreras&&x.carreras.length) ? '🎓 ' + x.carreras.map(escD).join(', ') : '<span style="color:var(--bad)">Sin carreras asignadas</span>'}</small>` : ''}</td>
       <td><select class="estSelU" data-rut="${escD(x.rut)}">${EST_OPTS.map(e=>`<option value="${e}" ${x.estado===e?'selected':''}>${e}</option>`).join('')}</select></td>
       <td><button class="btn sm ghost ed" data-rut="${escD(x.rut)}">Editar</button>
-          <button class="btn sm ghost cl" data-rut="${escD(x.rut)}">Clave</button></td>
+          <button class="btn sm ghost cl" data-rut="${escD(x.rut)}">Clave</button>
+          ${ROLES_CARRERA.includes(x.rol) ? `<button class="btn sm ghost car" data-rut="${escD(x.rut)}">Carreras</button>` : ''}</td>
     </tr>`).join('')}</tbody></table>`;
   $('#tbl').querySelectorAll('.rolSel').forEach(s => s.onchange = async () => {
-    try { await api(`/admin/usuarios/${encodeURIComponent(s.dataset.rut)}`, { method:'PUT', body:{ rol:s.value }}); toast('Rol actualizado'); }
+    try {
+      await api(`/admin/usuarios/${encodeURIComponent(s.dataset.rut)}`, { method:'PUT', body:{ rol:s.value }}); toast('Rol actualizado');
+      if (ROLES_CARRERA.includes(s.value)) carrerasForm(s.dataset.rut); else viewUsuarios();
+    }
     catch(e){ toast(e.message||'Error'); }
   });
+  $('#tbl').querySelectorAll('.car').forEach(b => b.onclick = () => carrerasForm(b.dataset.rut));
   $('#tbl').querySelectorAll('.estSelU').forEach(s => s.onchange = async () => {
     try { await api(`/admin/usuarios/${encodeURIComponent(s.dataset.rut)}/estado`, { method:'POST', body:{ estado:s.value }}); toast('Estado actualizado'); }
     catch(e){ toast(e.message||'Error'); }
@@ -3222,8 +3239,37 @@ function usuarioForm(u) {
         if (!body.rut || !body.nombre) { $('#fErr').textContent = 'RUT y nombre son obligatorios'; return; }
         await api('/admin/usuarios', { method:'POST', body });
       }
-      closeModal(); toast(edit?'Usuario actualizado':'Usuario creado'); viewUsuarios();
+      closeModal(); toast(edit?'Usuario actualizado':'Usuario creado');
+      // Un perfil de Coordinación/Jefatura de Carrera necesita sus carreras asignadas.
+      if (ROLES_CARRERA.includes(body.rol)) carrerasForm(edit ? u.rut : body.rut); else viewUsuarios();
     } catch(e){ $('#fErr').textContent = e.message || 'Error'; }
+  };
+}
+
+// Asignación de carreras a un perfil de Coordinación / Jefatura de Carrera
+async function carrerasForm(rut) {
+  let d;
+  try { d = await api(`/admin/usuarios/${encodeURIComponent(rut)}/carreras`); }
+  catch (e) { toast(e.message || 'Error'); return viewUsuarios(); }
+  const sel = new Set(d.asignadas || []);
+  const porSede = {};
+  (d.carreras || []).forEach(c => { (porSede[c.sede] = porSede[c.sede] || []).push(c); });
+  openModal(`<h3>Carreras asignadas</h3>
+    <p class="muted" style="font-size:12.5px;margin-top:-4px">${escD(ROL_LBL[d.rol] || d.rol)} · ${escD(rut)}. Verá reservas, disponibilidad, incumplimientos y utilización de estas carreras, y responderá sus solicitudes especiales.</p>
+    <div style="max-height:46vh;overflow:auto;margin:8px 0 12px">${
+      Object.keys(porSede).length ? Object.entries(porSede).map(([sede, cs]) => `
+        <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;margin:10px 0 4px">${escD(sede)}</div>
+        ${cs.map(c => `<label style="display:flex;gap:8px;align-items:center;padding:5px 0;font-size:14px">
+          <input type="checkbox" class="carChk" value="${c.id}" ${sel.has(c.id) ? 'checked' : ''}> ${escD(c.nombre)}</label>`).join('')}`).join('')
+      : '<p class="muted">No hay carreras creadas. Créalas en Académico.</p>'}
+    </div>
+    <button class="btn full" id="carOk">Guardar carreras</button><div class="err" id="carErr"></div>`);
+  $('#carOk').onclick = async () => {
+    const carreras = [...document.querySelectorAll('.carChk:checked')].map(i => Number(i.value));
+    try {
+      await api(`/admin/usuarios/${encodeURIComponent(rut)}/carreras`, { method:'PUT', body:{ carreras } });
+      closeModal(); toast(carreras.length ? 'Carreras asignadas' : 'Carreras quitadas'); viewUsuarios();
+    } catch (e) { $('#carErr').textContent = e.message || 'Error'; }
   };
 }
 
@@ -3245,7 +3291,7 @@ async function viewPerfil() {
   h(`<h2 class="page">Mi perfil</h2>
      <div class="card" style="max-width:460px">
        <div class="field"><label>RUT</label><input value="${escD(u.rut)}" disabled></div>
-       <div class="field"><label>Rol</label><input value="${({alumno:'Alumno',docente:'Docente',panolero:'Pañolero',jefe_panol:'Jefe de Pañol',admin:'Administrador'})[u.rol]||u.rol}" disabled></div>
+       <div class="field"><label>Rol</label><input value="${ROL_LBL[u.rol]||u.rol}" disabled></div>
        <div class="field"><label>Nombre</label><input id="pNom" value="${escD(u.nombre||'')}"></div>
        <div class="field"><label>Correo</label><input id="pEmail" value="${escD(u.email||'')}" placeholder="correo@ust.cl"></div>
        <button class="btn full" id="pGuardar">Guardar datos</button>
@@ -3550,7 +3596,7 @@ async function tareaForm(ed = null) {
 
 // ----- Solicitudes especiales (alumno / docente) -----
 async function viewSolicitudes() {
-  if (ME.user.rol==='docente' || ME.user.rol==='admin') return viewSolicDocente();
+  if (ME.user.rol==='docente' || ME.user.rol==='admin' || ROLES_CARRERA.includes(ME.user.rol)) return viewSolicDocente();
   h(`<h2 class="page">Solicitudes especiales</h2>
      <button class="btn sm" id="ns" style="margin-bottom:14px">+ Nueva solicitud</button>
      <div id="sl">Cargando…</div>`);
@@ -4365,6 +4411,146 @@ async function viewReportes() {
     w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
   };
   ver();
+}
+
+// ---------- Panel de Carrera (Coordinador / Jefe de Carrera) ----------
+// Solo consulta: reservas, incumplimientos y utilización de sus carreras.
+function fmtMin(m) {
+  m = Math.max(0, Number(m) || 0);
+  if (m < 60) return m + ' min';
+  const hh = Math.floor(m / 60), mm = m % 60;
+  if (hh < 48) return hh + ' h' + (mm ? ' ' + mm + ' min' : '');
+  return Math.round(hh / 24) + ' días';
+}
+function csvDownload(nombre, columnas, filas) {
+  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const txt = '﻿' + [columnas, ...filas].map(f => f.map(q).join(';')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([txt], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url; a.download = nombre + '.csv';
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+}
+const TRAMO_LBL = { leve:'Leve', medio:'Medio', grave:'Grave', reincidencia:'Reincidencia' };
+
+async function viewCarrera() {
+  h(`<h2 class="page">Panel de carrera</h2>
+    <p class="muted" style="margin:-8px 0 14px;font-size:13px">Reservas, incumplimientos y utilización del equipamiento de tus carreras. Vista de consulta.</p>
+    <div class="card" style="margin-bottom:14px">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <div class="field" style="flex:2;min-width:200px;margin:0"><label>Carrera</label><select id="cCar"><option value="">Todas mis carreras</option></select></div>
+        <div class="field" style="flex:1;min-width:140px;margin:0"><label>Desde</label><input type="date" id="cDesde"></div>
+        <div class="field" style="flex:1;min-width:140px;margin:0"><label>Hasta</label><input type="date" id="cHasta"></div>
+        <button class="btn" id="cVer">Ver</button>
+      </div>
+    </div>
+    <div id="cRes"><p class="muted">Cargando…</p></div>`);
+  const hoy = new Date(), hace30 = new Date(hoy.getTime() - 30 * 864e5), en14 = new Date(hoy.getTime() + 14 * 864e5);
+  const iso = d => d.toISOString().slice(0, 10);
+  $('#cDesde').value = iso(hace30); $('#cHasta').value = iso(en14);
+  let tab = 'reservas', d = null, primera = true;
+
+  const kpis = k => {
+    const cards = [
+      ['Reservas del periodo', k.reservas_periodo, `${k.reservas_activas} vigentes hoy`, 'brand'],
+      ['Préstamos abiertos', k.prestamos_abiertos, k.atrasados ? `${k.atrasados} atrasados` : 'al día', k.atrasados ? 'bad' : 'ok'],
+      ['No retiro (no-show)', k.no_show, 'en el periodo', k.no_show ? 'warn' : 'ok'],
+      ['Sanciones vigentes', k.sanciones_vigentes, k.sanciones_vigentes ? 'alumnos bloqueados' : 'ninguna', k.sanciones_vigentes ? 'bad' : 'ok'],
+      ['Solicitudes pend.', k.solicitudes_pendientes, k.solicitudes_pendientes ? 'por responder' : 'al día', k.solicitudes_pendientes ? 'warn' : 'ok'],
+      ['Alumnos', k.alumnos, 'inscritos', 'brand'],
+    ];
+    return `<div class="kpis">${cards.map(([l, n, ctx, tone]) => `<div class="kpi ${tone}"><div class="n">${n || 0}</div><div class="l">${l}</div><div class="ctx ${tone}">${ctx}</div></div>`).join('')}</div>`;
+  };
+  const tabla = (cols, filas, vacio) => filas.length
+    ? `<div style="overflow-x:auto"><table><thead><tr>${cols.map(c => `<th>${escD(c)}</th>`).join('')}</tr></thead><tbody>${filas.map(f => `<tr>${f.map(v => `<td>${v}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+    : `<p class="muted">${vacio}</p>`;
+  const asig = (n, s) => escD(n || '—') + (s ? ' · ' + escD(s) : '');
+
+  // Datos tabulares por pestaña (para pantalla y para exportar)
+  const datos = () => {
+    const inc = d.incumplimientos, ut = d.utilizacion;
+    return {
+      reservas: [{ titulo: 'Reservas del periodo', cols: ['#', 'Solicitante', 'RUT', 'Asignatura', 'Equipo / categoría', 'Inicio', 'Fin', 'Estado'],
+        filas: d.reservas.map(r => [r.id, r.usuario, r.rut, (r.asignatura || '—') + (r.seccion ? ' · ' + r.seccion : ''), r.item, fmtDate(r.fecha_inicio), fmtDate(r.fecha_fin), (ESTADO_RES[r.estado] || [r.estado])[0]]),
+        html: d.reservas.map(r => { const [lab, cls] = ESTADO_RES[r.estado] || [r.estado, 'info'];
+          return [r.id, `${escD(r.usuario)}<br><small class="muted">${escD(r.rut)}</small>`, asig(r.asignatura, r.seccion), escD(r.item),
+            `<small>${fmtDate(r.fecha_inicio)}<br>${fmtDate(r.fecha_fin)}</small>`, `<span class="pill ${cls}">${lab}</span>`]; }),
+        htmlCols: ['#', 'Solicitante', 'Asignatura', 'Equipo / categoría', 'Periodo', 'Estado'], vacio: 'Sin reservas en el periodo.' }],
+      incumplimientos: [
+        { titulo: `Atrasos en la devolución (${inc.atrasos.length})`, cols: ['Alumno', 'RUT', 'Equipo', 'Asignatura', 'Devolución comprometida', 'Devuelto', 'Atraso', 'Situación'],
+          filas: inc.atrasos.map(x => [x.usuario, x.rut, x.equipo, x.asignatura || '—', fmtDate(x.comprometida), x.fecha_retorno ? fmtDate(x.fecha_retorno) : '—', fmtMin(x.minutos_atraso), x.situacion]),
+          html: inc.atrasos.map(x => [`${escD(x.usuario)}<br><small class="muted">${escD(x.rut)}</small>`, escD(x.equipo), escD(x.asignatura || '—'), fmtDate(x.comprometida),
+            x.fecha_retorno ? fmtDate(x.fecha_retorno) : '—', `<b>${fmtMin(x.minutos_atraso)}</b>`,
+            x.situacion === 'pendiente' ? '<span class="pill bad">Sin devolver</span>' : '<span class="pill warn">Devuelto tarde</span>']),
+          htmlCols: ['Alumno', 'Equipo', 'Asignatura', 'Comprometida', 'Devuelto', 'Atraso', 'Situación'], vacio: 'Sin atrasos.' },
+        { titulo: `No retiro de reservas (${inc.no_show.length})`, cols: ['Alumno', 'RUT', 'Equipo / categoría', 'Asignatura', 'Inicio reserva', 'Motivo'],
+          filas: inc.no_show.map(x => [x.usuario, x.rut, x.item, x.asignatura || '—', fmtDate(x.fecha_inicio), x.motivo_cancelacion || '']),
+          html: inc.no_show.map(x => [`${escD(x.usuario)}<br><small class="muted">${escD(x.rut)}</small>`, escD(x.item), escD(x.asignatura || '—'), fmtDate(x.fecha_inicio), `<small>${escD(x.motivo_cancelacion || '')}</small>`]),
+          htmlCols: ['Alumno', 'Equipo / categoría', 'Asignatura', 'Inicio reserva', 'Motivo'], vacio: 'Sin no-show en el periodo.' },
+        { titulo: `Daños y observaciones (${inc.danos.length})`, cols: ['Alumno', 'RUT', 'Equipo', 'Asignatura', 'Condición', 'Reposición', 'Fecha', 'Observación'],
+          filas: inc.danos.map(x => [x.usuario, x.rut, x.equipo, x.asignatura || '—', x.condicion_retorno || '—', x.requiere_reposicion ? 'Sí' : 'No', x.fecha_retorno ? fmtDate(x.fecha_retorno) : '—', x.observacion || '']),
+          html: inc.danos.map(x => [`${escD(x.usuario)}<br><small class="muted">${escD(x.rut)}</small>`, escD(x.equipo), escD(x.asignatura || '—'), escD(x.condicion_retorno || '—'),
+            x.requiere_reposicion ? '<span class="pill bad">Requiere reposición</span>' : '—', x.fecha_retorno ? fmtDate(x.fecha_retorno) : '—', `<small>${escD(x.observacion || '')}</small>`]),
+          htmlCols: ['Alumno', 'Equipo', 'Asignatura', 'Condición', 'Reposición', 'Fecha', 'Observación'], vacio: 'Sin daños registrados en el periodo.' },
+        { titulo: `Sanciones y bloqueos (${inc.sanciones.length})`, cols: ['Alumno', 'RUT', 'Motivo', 'Tramo', 'Desde', 'Hasta', 'Estado'],
+          filas: inc.sanciones.map(x => [x.usuario, x.rut, x.motivo, (TRAMO_LBL[x.tramo] || x.tramo) + (x.solidaria ? ' (grupal)' : ''), String(x.fecha_inicio).slice(0, 10), String(x.fecha_fin).slice(0, 10), x.vigente ? 'Vigente' : 'Cumplida/levantada']),
+          html: inc.sanciones.map(x => [`${escD(x.usuario)}<br><small class="muted">${escD(x.rut)}</small>`, escD(x.motivo), escD((TRAMO_LBL[x.tramo] || x.tramo) + (x.solidaria ? ' · grupal' : '')),
+            `<small>${escD(String(x.fecha_inicio).slice(0, 10))} → ${escD(String(x.fecha_fin).slice(0, 10))}</small>`,
+            `<span class="pill ${x.vigente ? 'bad' : 'info'}">${x.vigente ? 'Vigente' : 'Cumplida'}</span>`]),
+          htmlCols: ['Alumno', 'Motivo', 'Tramo', 'Periodo', 'Estado'], vacio: 'Sin sanciones vigentes ni aplicadas en el periodo.' },
+      ],
+      utilizacion: [
+        { titulo: 'Utilización por categoría', cols: ['Categoría', 'Préstamos', 'Equipos distintos', 'Horas de uso'],
+          filas: ut.por_categoria.map(x => [x.categoria, x.prestamos, x.equipos_distintos, x.horas]),
+          html: ut.por_categoria.map(x => [escD(x.categoria), x.prestamos, x.equipos_distintos, x.horas + ' h']),
+          htmlCols: ['Categoría', 'Préstamos', 'Equipos distintos', 'Horas de uso'], vacio: 'Sin préstamos en el periodo.',
+          chart: topChart(ut.por_categoria.map(x => ({ nombre: x.categoria, total: x.prestamos }))) },
+        { titulo: 'Uso por asignatura', cols: ['Asignatura', 'Sección', 'Reservas', 'Concretadas', 'No retiro', '% concretadas'],
+          filas: ut.por_asignatura.map(x => [x.asignatura, x.seccion || '', x.reservas, x.concretadas, x.no_show, x.reservas ? Math.round(x.concretadas / x.reservas * 100) + '%' : '—']),
+          html: ut.por_asignatura.map(x => [asig(x.asignatura, x.seccion), x.reservas, x.concretadas, x.no_show ? `<span class="pill warn">${x.no_show}</span>` : '0',
+            x.reservas ? Math.round(x.concretadas / x.reservas * 100) + '%' : '—']),
+          htmlCols: ['Asignatura', 'Reservas', 'Concretadas', 'No retiro', '% concretadas'], vacio: 'Sin reservas en el periodo.' },
+        { titulo: 'Equipos más usados', cols: ['Equipo', 'Código', 'Categoría', 'Usos'],
+          filas: ut.top_equipos.map(x => [x.equipo, x.codigo_qr, x.categoria, x.usos]),
+          html: ut.top_equipos.map(x => [escD(x.equipo), `<small class="muted">${escD(x.codigo_qr || '')}</small>`, escD(x.categoria), `<b>${x.usos}</b>`]),
+          htmlCols: ['Equipo', 'Código', 'Categoría', 'Usos'], vacio: 'Sin préstamos en el periodo.' },
+      ],
+    };
+  };
+
+  const pintar = () => {
+    const secs = datos()[tab];
+    $('#cTab').innerHTML = `<div style="text-align:right;margin:-4px 0 10px"><button class="btn sm ghost" id="cCsv">⬇ Exportar (CSV)</button></div>` +
+      secs.map(s => `<div class="panel" style="margin-bottom:14px"><h3>${escD(s.titulo)}</h3>${s.chart && s.filas.length ? s.chart + '<div style="height:12px"></div>' : ''}${tabla(s.htmlCols, s.html, s.vacio)}</div>`).join('');
+    $('#cCsv').onclick = () => {
+      const filas = [];
+      secs.forEach((s, i) => { if (secs.length > 1) { if (i) filas.push([]); filas.push([s.titulo]); } filas.push(s.cols, ...s.filas); });
+      const [cab, ...resto] = filas;
+      csvDownload(`panel_carrera_${tab}_${$('#cDesde').value}_${$('#cHasta').value}`, cab, resto);
+    };
+  };
+
+  const cargar = async () => {
+    $('#cRes').innerHTML = '<p class="muted">Cargando…</p>';
+    const qs = [`desde=${$('#cDesde').value}`, `hasta=${$('#cHasta').value}`];
+    if ($('#cCar').value) qs.push('carrera_id=' + $('#cCar').value);
+    try { d = await api('/carrera/panel?' + qs.join('&')); }
+    catch (e) { $('#cRes').innerHTML = `<div class="aviso bad">${escD(e.message)}</div>`; return; }
+    if (primera) {
+      primera = false;
+      $('#cCar').innerHTML = (d.carreras.length > 1 ? '<option value="">Todas mis carreras</option>' : '') +
+        d.carreras.map(c => `<option value="${c.id}">${escD(c.nombre)} — ${escD(c.sede)}</option>`).join('');
+    }
+    if (d.aviso && !d.carreras.length) { $('#cRes').innerHTML = `<div class="aviso warn">${escD(d.aviso)}</div>`; return; }
+    $('#cRes').innerHTML = (d.aviso ? `<div class="aviso warn" style="margin-bottom:12px">${escD(d.aviso)}</div>` : '') + kpis(d.kpis) +
+      `<div class="segbar" id="cSeg">${[['reservas', '📅 Reservas'], ['incumplimientos', '⚠️ Incumplimientos'], ['utilizacion', '📈 Utilización']]
+        .map(([k, l]) => `<button class="seg-chip${k === tab ? ' active' : ''}" data-t="${k}">${l}</button>`).join('')}</div><div id="cTab"></div>`;
+    $('#cSeg').querySelectorAll('.seg-chip').forEach(b => b.onclick = () => {
+      tab = b.dataset.t; $('#cSeg').querySelectorAll('.seg-chip').forEach(x => x.classList.toggle('active', x === b)); pintar();
+    });
+    pintar();
+  };
+  $('#cVer').onclick = cargar;
+  $('#cCar').onchange = cargar;
+  cargar();
 }
 
 // ---------- Kits de equipos por asignatura (build v20) ----------
